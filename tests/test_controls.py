@@ -92,6 +92,14 @@ class Controls(unittest.TestCase):
         self.assertEqual(self.d.count("leads"), 1)
 
     def test_sheet(self):
+        import importlib.util
+
+        if not importlib.util.find_spec("google"):
+            self.skipTest("Install requirements-test.txt for optional Sheets test")
+        try:
+            import google.oauth2.service_account
+        except ImportError:
+            self.skipTest("Optional Google Auth is absent")
         with (
             patch.dict(
                 "os.environ", SHEET_ID="test", GOOGLE_APPLICATION_CREDENTIALS="mock"

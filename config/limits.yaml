@@ -12,3 +12,7 @@ max_comments: 8
 join_score: 60
 monthly_tokens: 500000
 dwell: [20, 90]
+refresh_minutes: 10
+reply_confidence: 0.8
+auto_confidence: 0.9
+max_posts_per_visit: 15

@@ -8,6 +8,7 @@ from channels import mirror
 from governor import DAY, blocked
 from language import fingerprint, safe, version
 from store import config
+from operations import backup, enforce, missing
 
 
 def gate(db, n):
@@ -99,7 +100,7 @@ class Worker:
             kind == "comment"
             and db.get("phase") == 4
             and db.get("opt_in")
-            and c["confidence"] >= 0.9
+            and c["confidence"] >= max(0.9, db.l["auto_confidence"])
         ):
             raise Danger("missing approval")
         previous_language = g["language"]
@@ -117,7 +118,19 @@ class Worker:
             "actions", "id=? and status='approved'", item["id"]
         ):
             return False
-        db.run("update actions set status='sending' where id=?", item["id"])
+        if db.path != ":memory:" and (
+            config("limits") != db.l
+            or fingerprint(config("company")) != item["profile"]
+        ):
+            return False
+        if (
+            db.run(
+                "update actions set status='sending' where id=? and status='approved'",
+                item["id"],
+            ).rowcount
+            != 1
+        ):
+            return False
         db.log("attempt", gid, kind, "start")
         try:
             shot = b.submit(item, g, box)
@@ -211,18 +224,29 @@ class Worker:
         )
         if not groups:
             return
+        groups = [g for g in groups if not blocked(db, "visit", g)]
+        if not groups:
+            return
         g = max(
             groups,
-            key=lambda x: (n - x["last_visit"]) * (1 + min(x["yield_count"], 10) / 10),
+            key=lambda x: {"high": 1.5, "normal": 1, "low": 0.75}[
+                db.get("priority" + str(x["id"]), "normal")
+            ]
+            * (n - x["last_visit"])
+            * (1 + min(x["yield_count"], 10) / 10),
         )
         if blocked(db, "visit", g) or n < db.get("visit_due", 0):
             return
         gid = g["id"]
-        if not g["rules_checked_at"] or n - g["rules_checked_at"] > 14 * DAY:
+        if db.get("phase", 0) >= 2 and (
+            not g["rules_checked_at"] or n - g["rules_checked_at"] > 14 * DAY
+        ):
             a.inspect(b.about(g["url"]), True)
             return
         db.log("feed", gid, "visit", "start")
         for p in b.feed(g):
+            if db.get("stop") or db.get("pause", 0) > db.now() or not db.get("phase"):
+                return
             a.ingest(g, p)
         db.run("update groups set last_visit=? where id=?", n, gid)
         db.log("feed", gid, "visit", "ok")
@@ -252,7 +276,9 @@ class Worker:
         recover(db)
         while True:
             try:
+                db.set("heartbeat", db.now())
                 db.cleanup()
+                backup(db)
                 if db.get("day") != str(db.local().date()):
                     db.set("day", str(db.local().date()))
                     db.alert(
@@ -278,7 +304,12 @@ class Worker:
                     and self.b.p.url != "about:blank"
                 ):
                     check(self.b.p)
-                self.tick()
+                if not db.get("stop"):
+                    enforce(db, config("limits"), True)
+                    self.a.profile = config("company")
+                    if db.get("phase", 0) >= 2 and missing(self.a.profile):
+                        raise Danger("Incomplete company profile")
+                    self.tick()
                 if db.get("stop"):
                     continue
             except Exception as e:
@@ -298,17 +329,6 @@ class Worker:
                 db.log(why, None, "worker", "failed", "error")
                 if db.count("actions", "status='sending'"):
                     recover(db)
-                elif isinstance(e, Layout) or (
-                    type(e).__name__ == "TimeoutError"
-                    and not db.count(
-                        "actions", "status='failed' and created>?", db.now() - DAY
-                    )
-                ):
-                    db.set("failures", db.get("failures", 0) + 1)
-                    if db.get("failures") < 3:
-                        db.alert("Unexpected page • " + why)
-                    else:
-                        db.stop(why)
                 else:
                     db.stop(why)
             if (
@@ -323,3 +343,4 @@ class Worker:
                     db.alert("Sheet sync failed • retry in 15 min")
                     db.set("sync_retry", db.now() + 900)
             time.sleep(5)
+

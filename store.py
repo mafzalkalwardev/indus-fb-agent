@@ -1,4 +1,5 @@
 import json
+import logging
 import sqlite3
 import time
 from datetime import datetime
@@ -31,6 +32,12 @@ class Store:
         self.conn.row_factory = lambda c, r: dict(zip([d[0] for d in c.description], r))
         self.conn.executescript(schema)
         self.now = clock
+        self.path = str(path)
+        self.run(
+            "create table if not exists labels(id integer primary key,text unique,language,category)"
+        )
+        self.run("create index if not exists event_ts on events(ts,action)")
+        self.run("pragma user_version=2")
         self.l = config("limits")
         self.zone = ZoneInfo(self.l["timezone"])
 
@@ -69,6 +76,7 @@ class Store:
         )
 
     def log(self, msg, g=None, action="", outcome="", level="info"):
+        logging.getLogger("indus").info("%s %s %s %s", level, action, outcome, g)
         self.run(
             "insert into events(level,message,ts,group_id,action,outcome) values(?,?,?,?,?,?)",
             level,
@@ -85,6 +93,8 @@ class Store:
         )
 
     def stop(self, reason):
+        if self.get("stop") not in (None, "manual") and reason == "manual":
+            return
         self.set("stop", reason)
         self.log(reason, None, "stop", "blocked", "critical")
         self.alert("STOPPED • " + reason + " — inspect before resume")
@@ -102,6 +112,8 @@ class Store:
             "update posts set text='' where seen_at<? and text!=''", n - 90 * 86400
         )
         self.run("delete from outbox where created<?", n - 90 * 86400)
+        if self.path == ":memory:" or self.get("demo"):
+            return
         for p in Path("state/shots").glob("*.png"):
             if p.stat().st_mtime < n - 30 * 86400:
                 p.unlink()
@@ -128,4 +140,5 @@ class Store:
         return (
             f"Phase {self.get('phase', 0)} | stop={self.get('stop')} | pause until {self.get('pause', 0)} | joined {self.count('groups', "status='joined'")} | visits {self.count('events', "action='visit' and outcome='start' and ts>=?", self.midnight())}/{self.l['caps']['visit']} | pending {self.count('actions', "status='pending'")}\n"
             + self.summary()
+            + f" | refresh {self.l['refresh_minutes']} min per group"
         )

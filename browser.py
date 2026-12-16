@@ -45,6 +45,8 @@ def canonical(url, post=False):
             path,
         )
         or ".." in path
+        or path.split("/")[2].lower()
+        in {"feed", "discover", "joins", "search", "create", "suggested", "categories"}
     ):
         raise Layout("url")
     return BASE + path.replace("/permalink/", "/posts/")
@@ -151,6 +153,7 @@ class Browser:
             url
         ).path.rstrip("/"):
             raise Danger("unexpected destination")
+        self.db.set("facebook_at", self.db.now())
         self.db.log("page " + url, None, "navigation", "ok")
 
     def search(self, query):
@@ -193,7 +196,7 @@ class Browser:
             rules=text[:12000],
         )
 
-    def feed(self, g):
+    def feed(self, g, diagnostic=False):
         self.go(canonical(g["url"]))
         articles = self.p.locator(ARTICLE).all()
         if not articles:
@@ -206,9 +209,13 @@ class Browser:
             url = canonical(link.get_attribute("href"), True)
             if not url.startswith(g["url"] + "/posts/"):
                 continue
-            if self.db.count("posts", "url=?", url):
+            if not diagnostic and self.db.count("posts", "url=?", url):
                 continue
             result.append(extract(a))
+            if len(result) >= (5 if diagnostic else self.db.l["max_posts_per_visit"]):
+                break
+        if diagnostic and not result:
+            raise Layout("selectors look broken")
         if not result and not any(
             a.locator('a[href*="/posts/"],a[href*="/permalink/"]').count()
             for a in articles
@@ -228,6 +235,8 @@ class Browser:
                     "posts", "url=?", url
                 ):
                     result.append(extract(a))
+                    if len(result) >= self.db.l["max_posts_per_visit"]:
+                        break
         return result
 
     def prepare(self, a, g, p):

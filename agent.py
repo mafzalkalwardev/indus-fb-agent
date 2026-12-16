@@ -32,7 +32,7 @@ class Agent:
         status = old.get(
             "status", "candidate" if s >= db.l["join_score"] else "rejected"
         )
-        if joined and status not in ["left", "banned_promo", "rejected"]:
+        if joined and status not in ["left", "banned_promo", "rejected", "disabled"]:
             status = "joined"
         if status in ("candidate", "queued") and s < db.l["join_score"]:
             status = "rejected"
@@ -172,7 +172,10 @@ class Agent:
                 else choices[0]
             )
         auto = (
-            p and db.get("phase") == 4 and db.get("opt_in") and c["confidence"] >= 0.9
+            p
+            and db.get("phase") == 4
+            and db.get("opt_in")
+            and c["confidence"] >= max(0.9, db.l["auto_confidence"])
         )
         i = db.run(
             "insert into actions(type,group_id,post_id,draft,final_text,status,approved_by,created,expires,actor,profile) values(?,?,?,?,?,?,?,?,?,?,?)",
@@ -208,19 +211,21 @@ class Agent:
             return db.status()
         if cmd == "stop":
             db.stop("manual")
-            db.set("tested", True)
+            if db.get("stop") == "manual":
+                db.set("tested", True)
             return "Stopped"
         if cmd == "resume":
             db.set("stop", None)
             db.set("pause", 0)
             db.set("failures", 0)
-            db.log("owner resume")
+            db.log("owner resume", None, "control", "resume")
             return "Resumed"
         if cmd == "pause":
             h = float(args[0])
             if not 0 < h <= 8760:
                 return "Invalid hours"
             db.set("pause", db.now() + 3600 * h)
+            db.log("owner pause", None, "control", "pause")
             return "Paused"
         i = int(args[0])
         g = self.group(i)
@@ -336,12 +341,15 @@ class Agent:
             ):
                 return "Duplicate"
         state = "skipped" if cmd == "skip" else "approved"
-        db.run(
-            "update actions set status=?,approved_by='owner',final_text=? where id=?",
+        result = db.run(
+            "update actions set status=?,approved_by='owner',final_text=? where id=? and status='pending' and expires>?",
             state,
             draft,
             i,
+            db.now(),
         )
+        if result.rowcount != 1:
+            return "Already decided or expired"
         if a["type"] == "join" and cmd == "skip":
             db.run("update groups set status='candidate' where id=?", a["group_id"])
         db.log(f"{cmd} {i}", a["group_id"], "decision", state)

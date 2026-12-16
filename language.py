@@ -61,9 +61,19 @@ class Model:
         res.raise_for_status()
         body = res.json()
         db.set(k, used + body.get("usage", {}).get("total_tokens", reserve))
+        db.set("llm_at", db.now())
         return json.loads(body["choices"][0]["message"]["content"])
 
     def classify(self, text):
+        for attempt in range(2):
+            try:
+                return self._classify(text)
+            except (ValueError, TypeError, KeyError) as error:
+                if attempt or str(error) == "budget":
+                    raise
+                self.db.log("classification retry", None, "classifier", "retry")
+
+    def _classify(self, text):
         c = self.ask(CLASSIFY, text)
         if (
             c["category"] not in CATEGORIES
@@ -115,6 +125,29 @@ def complete(p):
     return (
         shape(p, config("schema"))
         and valid(p)
+        and all(
+            isinstance(y, str)
+            for k in (
+                "services",
+                "equipment_supported",
+                "lanes_or_regions",
+                "proof_points",
+                "differentiators",
+                "claims_forbidden",
+                "requirements_for_drivers",
+                "blocked_words",
+            )
+            for y in p[k]
+        )
+        and all(
+            p[k]
+            for k in (
+                "equipment_supported",
+                "services",
+                "lanes_or_regions",
+                "languages",
+            )
+        )
         and p["contact"]["preferred_cta"] in ["phone", "whatsapp", "dm"]
         and {
             i["code"]
@@ -129,7 +162,7 @@ def safe(text, p):
     return (
         0 < len(text) <= 480
         and not re.search(
-            r"guarant|garant[ií]|ssn|bank|seguro social|bancari|income|earnings|\$|https?://",
+            r"guarant|garant[ií]|promis|promet|aseguramos|asegurad[oa]|promesa|tasas? fijas?|fixed rates?|\d+%|ganancia|ingresos|ssn|bank|seguro social|bancari|income|earnings|\$|https?://",
             text,
             re.I,
         )

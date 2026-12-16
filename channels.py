@@ -46,7 +46,10 @@ class Telegram:
                 result = "Invalid arguments"
             db.alert(result)
             db.set("channel_ok", True)
-        for item in db.all("select * from outbox order by id limit 5"):
+        db.set("telegram_at", db.now())
+        for item in db.all(
+            "select * from outbox order by (message like 'STOPPED%') desc,id limit 5"
+        ):
             self.call(
                 "sendMessage",
                 chat_id=self.owner,
@@ -62,9 +65,9 @@ def mirror(db):
     if not os.getenv("SHEET_ID") or db.get("sync", 0) > db.now() - 300:
         return
     from google.auth.transport.requests import AuthorizedSession
-    from google.oauth2.service_account import Credentials
+    import google.oauth2.service_account
 
-    creds = Credentials.from_service_account_file(
+    creds = google.oauth2.service_account.Credentials.from_service_account_file(
         os.environ["GOOGLE_APPLICATION_CREDENTIALS"],
         scopes=["https://www.googleapis.com/auth/spreadsheets"],
     )
@@ -93,3 +96,4 @@ def mirror(db):
     for d in data:
         db.set(d["range"].split("!")[0], len(d["values"]))
     db.set("sync", db.now())
+
