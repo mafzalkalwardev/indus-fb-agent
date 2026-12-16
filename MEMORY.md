@@ -12,3 +12,8 @@ Python 3.12, Flask, SQLite, Playwright Chrome, vanilla JavaScript and pytest. A 
 ## Paid later
 
 No paid hosting is needed. The operator supplies any provider credentials and checks quotas before live diagnostics.
+
+## Release record
+
+- 2026-12-15 — v0.1.0 packaged at d2d5495 for the private Windows pilot. The screenshot and video assets contain only isolated demo records. Issues #3 and #4 remain open for owner evidence.
+- The launch skill's public hosting defaults would conflict with the loopback-only contract. Use setup.cmd and indus run on the authorized Windows desktop. Graphify generation was unavailable locally.

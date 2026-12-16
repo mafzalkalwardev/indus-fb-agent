@@ -13,8 +13,8 @@ Live • http://127.0.0.1:8765 on the operator's PC only
 - [x] 6 review — done
 - [x] 7 media — done
 - [x] 8 readme — done
-- [ ] 9 ship
-- [ ] 10 closeout
+- [x] 9 ship — done
+- [x] 10 closeout — done
 
 ## Notes
 
@@ -25,3 +25,4 @@ Release tasks are separate from operational rollout. A new database starts in Ph
 - #3 and #4 require the operator's authorized pilot and real evaluation records.
 - Local-only deployment follows the private dashboard requirement. Public hosting and indexing are skipped.
 - Graphify configuration enabled. Graph generation skipped because graphify is absent from PATH.
+- [v0.1.0](https://github.com/mafzalkalwardev/indus-fb-agent/releases/tag/v0.1.0) published with 21 verified assets including the 13-image gallery, walkthrough, checksums and Windows package. Issues #1 and #2 closed.
