@@ -42,7 +42,8 @@ class Store:
             "create table if not exists labels(id integer primary key,text unique,language,category)"
         )
         self.run("create index if not exists event_ts on events(ts,action)")
-        self.run("pragma user_version=3")
+        if self.one("pragma user_version")["user_version"] < 3:
+            self.run("pragma user_version=3")
         self.l = config("limits")
         self.zone = ZoneInfo(self.l["timezone"])
 

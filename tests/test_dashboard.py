@@ -99,13 +99,14 @@ def test_screens(web):
                 )
                 assert p.locator("#body").inner_text().strip(), errors
                 if name == "Overview":
-                    assert (
-                        p.locator(".meter")
-                        .filter(has_text="Feed visits")
-                        .locator("strong")
-                        .inner_text()
-                        == "18"
+                    db = Store(path)
+                    visits = db.count(
+                        "events", "action='visit' and ts>=?", db.midnight()
                     )
+                    db.conn.close()
+                    assert p.locator(".meter").filter(has_text="Feed visits").locator(
+                        "strong"
+                    ).inner_text() == str(visits)
                     assert (
                         p.locator(".meter")
                         .filter(has_text="Monthly tokens")

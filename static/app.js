@@ -252,6 +252,7 @@ async function refresh(force = false) {
           document.activeElement.matches("select,input,textarea")))
     )
       return;
+    const duration = $("#duration")?.value;
     const filters = {};
     all("[data-filter] input,[data-filter] select").forEach(
       (el) => (filters[el.id] = el.value),
@@ -259,6 +260,8 @@ async function refresh(force = false) {
     const scroll = $(".scroll")?.scrollLeft || 0;
     d = j.data;
     $("#body").innerHTML = render();
+    if (duration && $("#duration")) $("#duration").value = duration;
+    countdown();
     Object.entries(filters).forEach(([id, v]) => {
       if ($("#" + id)) $("#" + id).value = v;
     });
@@ -943,7 +946,7 @@ function download() {
 }
 document.addEventListener("input", (e) => {
   if (e.target.closest("[data-filter]")) filter();
-  if (e.target.matches("#config,[id^=draft],#csv,#duration")) dirty = true;
+  if (e.target.matches("#config,[id^=draft],#csv")) dirty = true;
 });
 document.addEventListener("click", async (e) => {
   if (!e.target.closest("aside,#menu")) $("aside").classList.remove("open");

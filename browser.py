@@ -119,6 +119,11 @@ def extract(a):
     if (
         not author
         or not text
+        or not re.search(
+            r"\b(?:\d+[.,]?\d*\s*[km]?\s+)(?:comments?|comentarios?)\b",
+            a.inner_text(),
+            re.I,
+        )
         or button(a, "^(See more|Ver más)$").count()
         or re.search("anonymous|anónimo", author, re.I)
     ):
@@ -146,6 +151,8 @@ class Browser:
 
     def go(self, url):
         self.db.log("page " + url, None, "navigation", "start")
+        if self.db.get("stop") or self.db.get("pause", 0) > self.db.now():
+            raise Danger("paused before navigation")
         self.p.goto(url, wait_until="domcontentloaded", timeout=35000)
         self.p.wait_for_timeout(2500)
         check(self.p)

@@ -123,6 +123,8 @@ class Agent:
         if kind == "join":
             if (
                 db.get("phase", 0) < 3
+                or db.get("stop")
+                or db.now() < db.get("pause", 0)
                 or g["language"] not in ("en", "es")
                 or g["status"] != "candidate"
                 or g["score"] < db.l["join_score"]

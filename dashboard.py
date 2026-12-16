@@ -203,7 +203,15 @@ def overview(db):
         ("Expired", "status='expired'"),
     ]:
         last[label] = db.count(
-            "actions", "type='comment' and created>=? and " + condition, n - 86400
+            "history h join actions a on a.id=h.action_id",
+            "a.type='comment' and h.status=? and h.ts>=?",
+            label.lower(),
+            n - 86400,
+        ) + db.count(
+            "actions",
+            "type='comment' and created>=? and not exists (select 1 from history where action_id=actions.id) and "
+            + condition,
+            n - 86400,
         )
     health = {
         k: db.get(v)
@@ -290,7 +298,9 @@ def fetch(db, page):
                 priority=db.get("priority" + str(r["id"]), "normal"),
                 manual=db.get("policy" + str(r["id"]), ""),
             )
-        return rows
+        return [
+            r for r in rows if r["status"] != "candidate" or db.get("phase", 0) >= 3
+        ]
     if page == "activity":
         events = db.all("select * from events order by ts desc")
         for e in events:
@@ -564,11 +574,11 @@ def serve(demo=False, background=False):
         folder = Path(tempfile.mkdtemp(prefix="indus-demo-"))
         path = folder / "demo.sqlite"
         seed(path)
+    app = make_app(path, token, demo)
+    server = make_server("127.0.0.1", 8765, app, threaded=True)
     db = Store(path)
     db.set("evaluating", False)
     db.conn.close()
-    app = make_app(path, token, demo)
-    server = make_server("127.0.0.1", 8765, app, threaded=True)
     print(f"Open http://127.0.0.1:8765 • copy the key from {tokenfile}", flush=True)
     if background:
         threading.Thread(target=server.serve_forever, daemon=True).start()

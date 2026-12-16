@@ -197,6 +197,8 @@ class Worker:
         if n < db.get("next", 0):
             return
         db.set("next", n + random.randint(20, 50))
+        if db.get("phase", 0) >= 2 and db.path != ":memory:" and not db.get("report"):
+            raise Danger("Current bilingual evaluation required")
         a.drafts()
         for item in db.all(
             "select * from actions where status='approved' order by expires"
@@ -256,7 +258,7 @@ class Worker:
         if not db.count(
             "groups", "status='joined' and last_visit<=?", db.get("cycle", 0)
         ):
-            db.set("cycle", n)
+            db.set("cycle", db.now())
         db.set(
             "coverage" + db.local().date().isoformat(),
             db.count("groups", "status='joined' and last_visit>=?", db.midnight()),
