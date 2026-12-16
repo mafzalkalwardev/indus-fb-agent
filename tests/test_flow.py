@@ -217,6 +217,31 @@ class DOM(unittest.TestCase):
                 self.b.submit(a, self.g, self.b.prepare(a, self.g, None)), "fixture"
             )
 
+    def test_spanish_join(self):
+        import json
+
+        self.fixture("join-es")
+        g = self.g | {"language": "es"}
+        bank = {"¿Por qué solicitas acceso?": "Leer publicaciones"}
+        a = {"type": "join", "final_text": json.dumps(bank)}
+        with patch("browser.config", return_value={"es": bank}):
+            self.assertEqual(self.b.submit(a, g, self.b.prepare(a, g, None)), "fixture")
+        self.assertEqual(json.loads(a["submitted_text"]), bank)
+
+    def test_spanish_feed(self):
+        self.fixture("feed-es")
+        row = self.b.feed(self.g)[0]
+        self.assertEqual(row["comments"], 2)
+        self.assertEqual(row["author_name"], "María Silva")
+        self.b.db.run("insert into posts(url) values(?)", row["url"])
+        self.assertEqual(self.b.feed(self.g), [])
+
+    def test_session_fixtures(self):
+        for name in ("login", "checkpoint", "captcha", "blocked"):
+            self.fixture(name)
+            self.b.go("local")
+            self.assertRaises(Danger, check, self.page)
+
     def test_checkpoint(self):
         self.page.set_content("<div>Confirm your identity</div>")
         self.assertRaises(Danger, check, self.page)

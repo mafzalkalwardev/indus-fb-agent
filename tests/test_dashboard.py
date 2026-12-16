@@ -1,10 +1,12 @@
-from pathlib import Path
 import threading
+from pathlib import Path
+
 import pytest
 from playwright.sync_api import sync_playwright
 from werkzeug.serving import make_server
+
 from dashboard import make_app, seed
-from store import config, Store
+from store import Store, config
 
 
 @pytest.fixture

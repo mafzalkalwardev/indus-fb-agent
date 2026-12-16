@@ -1,0 +1,60 @@
+{"source":"SYNTHETIC","language":"en","text":"Need a dry van load out of Dallas today","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"en","text":"Looking for a dispatcher for my reefer in Phoenix","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"en","text":"Empty flatbed in Laredo, need work today","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"en","text":"Any freight for my box truck from Atlanta?","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"en","text":"My dry van is open in Denver. Looking for a load","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"en","text":"Is there a dispatcher for my flatbed in Miami?","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"en","text":"Owner operator in El Paso seeking a reefer load","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"en","text":"Need freight for my hotshot in Houston","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"en","text":"Got a dry van in Memphis. Who can dispatch me?","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"en","text":"Chicago flatbed needs a load west","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"en","text":"Seeking a dispatcher for my box truck in Austin","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"en","text":"Need backhaul for a reefer from Fresno","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"en","text":"Can anyone find me a dry van load from Tucson?","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"en","text":"Flatbed in Tulsa looking for freight to Dallas","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"en","text":"Truck open in Orlando. Need a reefer run today","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"en","text":"Any loads for my box truck in Tampa?","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"en","text":"Looking to move my dry van out of Reno","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"en","text":"Need freight near Boston for my reefer","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"en","text":"Looking for flatbed work in Nashville","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"en","text":"Empty hotshot in Detroit looking for freight","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"en","text":"Load available Dallas to Miami, need a dry van","expected_category":"broker_posting_load"}
+{"source":"SYNTHETIC","language":"en","text":"Paying for a flatbed to pick up steel in Tulsa","expected_category":"broker_posting_load"}
+{"source":"SYNTHETIC","language":"en","text":"Broker here, reefer load posted out of Tampa","expected_category":"broker_posting_load"}
+{"source":"SYNTHETIC","language":"en","text":"We dispatch dry vans for owners in Houston","expected_category":"dispatcher_promo"}
+{"source":"SYNTHETIC","language":"en","text":"Offering dispatch services for box truck operators","expected_category":"dispatcher_promo"}
+{"source":"SYNTHETIC","language":"en","text":"Dispatcher looking for flatbed drivers in Atlanta","expected_category":"dispatcher_promo"}
+{"source":"SYNTHETIC","language":"en","text":"My reefer will be empty in Phoenix at noon","expected_category":"truck_available"}
+{"source":"SYNTHETIC","language":"en","text":"Who repairs a dry van near Denver?","expected_category":"question_other"}
+{"source":"SYNTHETIC","language":"en","text":"How do I renew my authority in Texas?","expected_category":"question_other"}
+{"source":"SYNTHETIC","language":"en","text":"Happy holidays to all the drivers","expected_category":"irrelevant"}
+{"source":"SYNTHETIC","language":"es","text":"Busco carga para flatbed en Laredo","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"es","text":"Necesito carga para caja seca en Dallas","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"es","text":"¿Quién me despacha mi camión en Houston?","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"es","text":"Busco despachador para mi reefer en Miami","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"es","text":"Caja seca vacía en Denver, busco viaje","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"es","text":"¿Hay cargas para mi plataforma en Phoenix?","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"es","text":"Ocupo trabajo para mi camión en Orlando","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"es","text":"Necesito flete para caja refrigerada en Fresno","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"es","text":"Salgo de El Paso con caja seca, busco retorno","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"es","text":"¿Alguna carga para mi box truck en Tampa?","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"es","text":"Busco un despacho para mi plataforma en Tulsa","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"es","text":"Tengo reefer en Chicago, necesito carga hoy","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"es","text":"¿Quién me consigue viaje en Atlanta para mi camión?","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"es","text":"Quiero salir de Austin con carga para mi caja seca","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"es","text":"Busco carga de regreso a Dallas para mi plataforma","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"es","text":"Necesito despachador para mi hotshot en Reno","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"es","text":"Estoy vacío en Boston, busco viaje para caja seca","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"es","text":"¿Hay flete para mi reefer en Nashville?","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"es","text":"Camión disponible en Tucson, necesito ruta","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"es","text":"Busco una carga para mi caja seca en Detroit","expected_category":"driver_needs_load"}
+{"source":"SYNTHETIC","language":"es","text":"Tengo carga en Miami y necesito un camión","expected_category":"broker_posting_load"}
+{"source":"SYNTHETIC","language":"es","text":"Se busca plataforma para recoger acero en Dallas","expected_category":"broker_posting_load"}
+{"source":"SYNTHETIC","language":"es","text":"Soy corredor con flete para reefer desde Tampa","expected_category":"broker_posting_load"}
+{"source":"SYNTHETIC","language":"es","text":"Ofrecemos despacho para caja seca en Laredo","expected_category":"dispatcher_promo"}
+{"source":"SYNTHETIC","language":"es","text":"Soy despachador y busco dueños de camiones","expected_category":"dispatcher_promo"}
+{"source":"SYNTHETIC","language":"es","text":"Servicio de despacho para plataformas en Denver","expected_category":"dispatcher_promo"}
+{"source":"SYNTHETIC","language":"es","text":"Mi caja seca queda libre mañana en Atlanta","expected_category":"truck_available"}
+{"source":"SYNTHETIC","language":"es","text":"¿Dónde reparan un reefer en Miami?","expected_category":"question_other"}
+{"source":"SYNTHETIC","language":"es","text":"¿Cómo renuevo mi licencia en Texas?","expected_category":"question_other"}
+{"source":"SYNTHETIC","language":"es","text":"Feliz fin de año a todos los camioneros","expected_category":"irrelevant"}

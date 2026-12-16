@@ -97,7 +97,7 @@ class Controls(unittest.TestCase):
         if not importlib.util.find_spec("google"):
             self.skipTest("Install requirements-test.txt for optional Sheets test")
         try:
-            import google.oauth2.service_account
+            import google.oauth2.service_account  # noqa: F401
         except ImportError:
             self.skipTest("Optional Google Auth is absent")
         with (
