@@ -21,3 +21,10 @@ eval/*.jsonl
 !eval/SYNTHETIC.jsonl
 *.png
 !docs/screens/*.png
+node_modules/
+dist/
+.next/
+graphify-out/
+*.zip
+!docs/media/*.png
+!static/og.png
