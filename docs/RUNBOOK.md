@@ -32,3 +32,16 @@ The worker rotates state/monitor.log at 1 MB and keeps five previous log files. 
 ## Export and deletion
 
 Use Leads → Export CSV for the current filtered rows. Protect exported personal data. To delete a lead, stop the worker, verify its ID using `indus leads`, then use `indus delete-lead ID --confirm`. This removes the lead row only. The next configured Sheets sync refreshes the range. Dedupe, audit, suppression and evaluation records remain. Raw post text is cleared after 90 days and screenshots expire after 30 days during cleanup. Separately manage evaluation copies, screenshots, backups, CSV exports, Telegram and provider retention. For full retirement, unregister the task, close all processes, revoke credentials and remove the private local state and external copies under your retention policy. Preserve lawful opt-out records if outreach might resume.
+
+## Release commands
+
+Install requirements-test.txt first. From PowerShell in this directory, run these tasks.
+
+| Command | Result |
+| --- | --- |
+| ./tasks.ps1 dev | Start the isolated demo on http://127.0.0.1:8765 |
+| ./tasks.ps1 test | Run the full offline test suite |
+| ./tasks.ps1 lint | Check imports and Python errors with Ruff |
+| ./tasks.ps1 build | Archive the committed checkout with Git |
+
+For deployment, extract the Windows release ZIP on the signed-in owner's PC. Run setup.cmd, then indus dashboard --demo for the isolated preview. The live command is indus run after configuration. Credentials stay on that PC. This project requires local Chrome and a private loopback listener. Do not publish the dashboard to a hosted site.

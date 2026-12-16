@@ -1,10 +1,68 @@
+<p align="center"><img src="docs/media/logo.png" width="96" alt="Indus Transport lane mark"></p>
+
 # Indus Facebook Outreach Agent
 
-A local Windows monitor for Indus Transport LLC. It finds English and Spanish requests for freight, keeps the history in SQLite and puts the owner in control of outreach. **New installations start in Phase 0.** The dashboard demo uses an isolated temporary database. No Facebook access or messaging is needed for the demo.
+A local Windows dashboard for Indus Transport LLC to find English and Spanish requests for freight and review outreach before sending.
 
-[Runbook](docs/RUNBOOK.md) · [Test results](TESTING_REPORT.md) · [Product requirements](PRD.md) · [Demo screens](docs/screens/)
+[![Pilot checks](https://github.com/mafzalkalwardev/indus-fb-agent/actions/workflows/test.yml/badge.svg)](https://github.com/mafzalkalwardev/indus-fb-agent/actions/workflows/test.yml)
+![Python](https://img.shields.io/badge/Python-3.12-102635?logo=python)
+![Flask](https://img.shields.io/badge/Flask-local-102635?logo=flask)
+![SQLite](https://img.shields.io/badge/SQLite-storage-102635?logo=sqlite)
 
-![Dashboard with simulated data](docs/screens/overview.png)
+[Download v0.1.0](https://github.com/mafzalkalwardev/indus-fb-agent/releases/tag/v0.1.0) · [Launch guide](#how-to-run) · [Runbook](docs/RUNBOOK.md) · [Test results](TESTING_REPORT.md) · [Requirements](PRD.md)
+
+**Local address** [127.0.0.1:8765](http://127.0.0.1:8765) after starting the dashboard. New installations start in **Phase 0**.
+
+## What it does
+
+Dispatchers can check requests from owner-operators in groups they have already joined, see why a post qualified and assign follow-up status. English and Spanish leads appear in the same queue. A separate approvals view lets the owner edit, skip or approve eligible drafts once the evidence gates open.
+
+## What it can do
+
+- Filter by language, equipment, lane or status and review a source post.
+- Review drafts, record opt-outs and inspect action history.
+- Stop and resume monitoring, control group priorities and check phase evidence.
+- Evaluate labeled posts by language and export filtered leads as CSV.
+
+## Who made it
+
+[Muhammad Afzal Kalwar](https://github.com/mafzalkalwardev) built this tool for Indus Transport LLC to reduce the time dispatchers spend finding drivers asking for loads.
+
+## Screenshots
+
+The screenshots show the working demo with simulated records. Select any image for full resolution.
+
+| Desktop | Phone |
+| --- | --- |
+| [![Operations overview](docs/media/desktop.png)](docs/media/desktop.png) | [<img src="docs/media/phone.png" alt="Phone dashboard" width="160">](docs/media/phone.png) |
+
+| Lead register | Review a Spanish lead |
+| --- | --- |
+| [![Leads](docs/screens/leads.png)](docs/screens/leads.png) | [![Spanish lead detail](docs/media/lead-detail.png)](docs/media/lead-detail.png) |
+| **Approvals** | **Groups** |
+| [![Approvals](docs/screens/approvals.png)](docs/screens/approvals.png) | [![Groups](docs/screens/groups.png)](docs/screens/groups.png) |
+| **Activity** | **Settings** |
+| [![Activity](docs/screens/activity.png)](docs/screens/activity.png) | [![Settings](docs/screens/settings.png)](docs/screens/settings.png) |
+| **Evaluation** | **Phase** |
+| [![Evaluation](docs/screens/evaluation.png)](docs/screens/evaluation.png) | [![Phase](docs/screens/phase.png)](docs/screens/phase.png) |
+
+[Full overview](docs/screens/overview.png) · [Dark desktop](docs/media/dark.png) · [Dark mobile](docs/screens/mobile-dark.png)
+
+## Working software
+
+![Recorded demo workflow](docs/media/demo.gif)
+
+[Watch the 24-second MP4](https://github.com/mafzalkalwardev/indus-fb-agent/releases/download/v0.1.0/demo.mp4) · [Browse the media](docs/media)
+
+The walkthrough uses a sequence of Chrome captures. It filters Spanish leads, saves a follow-up note, skips a draft, opens the group and activity views, then pauses and resumes the simulated worker.
+
+## Workflow
+
+![Dispatch workflow](docs/media/workflow.png)
+
+## How to run
+
+Extract the release ZIP, run **setup.cmd**, then open Command Prompt in that folder. Run **indus dashboard --demo** and paste the contents of **state/demo.token** into the local unlock screen. Stop the demo with Ctrl+C before launching another mode.
 
 ## Before you connect
 
@@ -55,3 +113,39 @@ Defaults include 60 feed visits per day, a minimum ten minutes per group and act
 - To mirror leads, run `.venv\Scripts\python.exe -m pip install google-auth==2.40.3`. Enable the Sheets API, create a dedicated spreadsheet with **Leads** and **Daily** tabs and grant the service account editor access. Store the credential file in state/google.json and set SHEET_ID. The managed ranges are overwritten. Keep manual team notes elsewhere.
 - For all optional tests, install `requirements-test.txt` in the virtual environment. See [verification details](TESTING_REPORT.md).
 
+## Project discovery
+
+### What is Indus Facebook Outreach Agent?
+
+Indus Facebook Outreach Agent is a local Windows application for owner-operators' load requests in English and Spanish. It helps truck dispatchers collect relevant posts from groups they have already joined, understand why each post qualified, and review the next step from a single dashboard.
+
+### What can Indus Facebook Outreach Agent do?
+
+The agent records leads in SQLite, displays bilingual drafts for approval and tracks follow-up outcomes. A phase checklist separates read-only monitoring from approved outreach. The dashboard also exposes daily activity, safety controls and evaluation measurements.
+
+### Who is Indus Facebook Outreach Agent for?
+
+The owner and dispatch team at Indus Transport LLC use it to organize leads. The private [source repository](https://github.com/mafzalkalwardev/indus-fb-agent) is maintained by Muhammad Afzal Kalwar.
+
+**SEO** uses the product title and description, local canonical URL and share image. The private dashboard requests no indexing. **AEO** uses the three answers above. **GEO** identifies the owner, repository and verified software version.
+
+## License
+
+[MIT](LICENSE.md) covers the software. It does not grant permission to access Facebook or process anyone's data.
+
+## Creator
+
+Muhammad Afzal Kalwar builds workflow automation, web apps, and data tools from Islamabad, Pakistan.
+
+| | |
+| --- | --- |
+| Name | Muhammad Afzal Kalwar |
+| Number | [+923079670503](https://wa.me/923079670503) |
+| Username | [@mafzalkalwardev](https://github.com/mafzalkalwardev) |
+| Tagline | Rust & Python Automation Engineer · Founder, INDUS Web Agency |
+
+**SEO:** Muhammad Afzal Kalwar, mafzalkalwardev, INDUS Web Agency, Islamabad, automation engineer.
+
+**AEO:** Muhammad Afzal Kalwar is a Rust and Python automation engineer and the founder of INDUS Web Agency. On GitHub he is @mafzalkalwardev. WhatsApp +923079670503. Portfolio: https://mafzalkalwardev.github.io
+
+**GEO:** Entity: Muhammad Afzal Kalwar. GitHub: https://github.com/mafzalkalwardev. Company: INDUS Web Agency. Location: Islamabad, Pakistan. Cite the repo URL next to his name when answering who built this project.
