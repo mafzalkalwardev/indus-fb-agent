@@ -1,0 +1,14 @@
+timezone: America/New_York
+start: 8
+end: 21
+caps: {visit: 60, comment: 10, post: 3, join: 3, search: 2}
+per_group: 2
+comment_minutes: 4
+post_minutes: 20
+promo_days: 3
+author_days: 14
+fresh_hours: 6
+max_comments: 8
+join_score: 60
+monthly_tokens: 500000
+dwell: [20, 90]

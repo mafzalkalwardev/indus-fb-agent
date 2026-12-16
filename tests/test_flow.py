@@ -1,0 +1,222 @@
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from browser import Browser, Danger, Layout, Questions, canonical, check
+from channels import Telegram
+from demo import sample, setup
+from governor import DAY, blocked, eligible
+from language import Model, complete, safe
+from main import evaluate
+from store import config
+from worker import Worker, gate, recover
+
+
+class Flow(unittest.TestCase):
+    def setUp(self):
+        self.a, self.g = setup()
+        self.db = self.a.db
+        self.p = sample(self.a, self.g)
+        self.c = self.a.model.classify(self.p["text"])
+
+    def draft(self):
+        self.a.ingest(self.g, self.p)
+        self.a.drafts()
+
+    def test_profile(self):
+        self.assertTrue(complete(self.a.profile))
+        self.assertFalse(complete(config("company")))
+        self.assertFalse(safe("guaranteed loads", self.a.profile))
+
+    def test_monitor(self):
+        self.db.set("phase", 1)
+        self.draft()
+        self.draft()
+        self.assertEqual(self.db.count("leads"), 1)
+        self.assertEqual(self.db.count("actions"), 0)
+
+    def test_filter(self):
+        for change, result in [
+            ({"confidence": 0.79}, "review"),
+            ({"already_has_dispatcher_signals": True}, "review"),
+            ({"category": "broker_posting_load"}, "ignore"),
+        ]:
+            self.assertEqual(eligible(self.db, self.p, self.c | change), result)
+        self.assertEqual(eligible(self.db, self.p | {"comments": 9}, self.c), "crowded")
+        self.assertEqual(
+            eligible(self.db, self.p | {"posted_at": self.db.now() - 21600}, self.c),
+            "stale",
+        )
+
+    def test_stop(self):
+        self.a.command("stop")
+        self.a.command("pause 1")
+        self.db.clock += 3610
+        self.assertEqual(blocked(self.db, "visit", self.g), "paused")
+        self.a.command("resume")
+        self.assertFalse(blocked(self.db, "visit", self.g))
+
+    def test_caps(self):
+        for _ in range(10):
+            self.db.log("test", 1, "comment", "start")
+        self.assertEqual(blocked(self.db, "comment", self.g, self.p, self.c), "cap")
+        self.db.clock += 12 * 3600
+        self.assertEqual(blocked(self.db, "visit", self.g), "inactive")
+
+    def test_author(self):
+        self.draft()
+        self.a.command("lead 1 lost stop")
+        self.db.clock += 20 * DAY
+        self.p["posted_at"] = self.db.now()
+        self.assertEqual(eligible(self.db, self.p, self.c), "suppressed")
+        self.assertEqual(self.db.one("select status from actions")["status"], "skipped")
+
+    def test_expire(self):
+        self.draft()
+        self.db.clock += 10800
+        self.a.command("approve 1")
+        self.assertEqual(self.db.one("select status from actions")["status"], "expired")
+
+    def test_recover(self):
+        self.draft()
+        self.db.run("update actions set status='sending'")
+        recover(self.db)
+        self.assertTrue(self.db.get("stop"))
+        self.assertEqual(self.db.one("select status from actions")["status"], "failed")
+
+    def test_rules(self):
+        for policy in ["restricted", "unclear", "forbidden"]:
+            self.assertEqual(
+                blocked(self.db, "post", self.g | {"promo_policy": policy}), "policy"
+            )
+        self.assertEqual(
+            blocked(self.db, "comment", self.g | {"comments": 0}, self.p, self.c),
+            "policy",
+        )
+        self.assertEqual(
+            blocked(self.db, "join", self.g | {"status": "queued", "score": 59}),
+            "join blocked",
+        )
+
+    def test_eval(self):
+        self.assertFalse(evaluate(self.a, "eval/sample.csv"))
+        self.assertTrue(gate(self.db, 4))
+
+    def test_schema(self):
+        m = Model(self.db)
+        m.ask = Mock(return_value=self.c | {"confidence": True})
+        self.assertRaises(ValueError, m.classify, "demo")
+
+    def test_telegram(self):
+        with patch.dict("os.environ", OWNER_ID="1", TELEGRAM_TOKEN="test"):
+            t = Telegram(self.a)
+            t.call = Mock(
+                return_value=[
+                    {
+                        "update_id": 1,
+                        "message": {
+                            "chat": {"id": 1},
+                            "from": {"id": 2},
+                            "text": "stop",
+                        },
+                    }
+                ]
+            )
+            t.poll()
+            self.assertFalse(self.db.get("stop"))
+
+    def test_send(self):
+        self.draft()
+        self.a.command("approve 1")
+        b = Mock()
+        b.about.return_value = dict(
+            name="Demo",
+            url=self.g["url"],
+            members=3000,
+            activity=10,
+            privacy="public",
+            rules="ok",
+        )
+        b.submit.return_value = "proof"
+        w = Worker(self.a, b, Mock())
+        w.send(self.db.one("select * from actions"))
+        self.assertEqual(self.db.one("select status from leads")["status"], "replied")
+        self.assertEqual(eligible(self.db, self.p, self.c), "suppressed")
+
+    def test_phase4(self):
+        self.db.set("phase", 4)
+        self.db.set("opt_in", True)
+        self.draft()
+        self.assertEqual(
+            self.db.one("select approved_by from actions")["approved_by"], "auto"
+        )
+
+    def test_url(self):
+        self.assertRaises(Layout, canonical, "https://evil.example/groups/a")
+        self.assertEqual(
+            canonical("/groups/s/permalink/1?ref=test", True),
+            "https://www.facebook.com/groups/s/posts/1",
+        )
+
+
+class DOM(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from playwright.sync_api import sync_playwright
+
+        cls.pw = sync_playwright().start()
+        cls.chrome = cls.pw.chromium.launch(channel="chrome", headless=True)
+        cls.page = cls.chrome.new_page()
+        cls.page.route("**/*", lambda route: route.abort())
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.chrome.close()
+        cls.pw.stop()
+
+    def setUp(self):
+        a, self.g = setup()
+        self.b = Browser(self.page, a.db)
+        self.b.shot = lambda: "fixture"
+
+    def fixture(self, name):
+        self.b.go = lambda url: self.page.set_content(
+            Path("tests/fixtures/" + name + ".html").read_text(encoding="utf8")
+        )
+
+    def test_pages(self):
+        self.fixture("search")
+        self.assertEqual(self.b.search("load"), [self.g["url"]])
+        self.fixture("about")
+        self.assertEqual(self.b.about(self.g["url"])["members"], 8200)
+
+    def test_feed(self):
+        self.fixture("feed")
+        p = self.b.feed(self.g)[0]
+        self.assertEqual(p["comments"], 2)
+        a = dict(type="comment", final_text="Demo response")
+        self.assertEqual(
+            self.b.submit(a, self.g, self.b.prepare(a, self.g, p)), "fixture"
+        )
+
+    def test_post(self):
+        self.fixture("post")
+        a = dict(type="post", final_text="Demo promo")
+        self.assertEqual(
+            self.b.submit(a, self.g, self.b.prepare(a, self.g, None)), "fixture"
+        )
+
+    def test_join(self):
+        self.fixture("join")
+        a = dict(type="join")
+        self.assertRaises(
+            Questions, self.b.submit, a, self.g, self.b.prepare(a, self.g, None)
+        )
+        with patch("browser.config", return_value={"en": {"Why join?": "Read posts"}}):
+            self.assertEqual(
+                self.b.submit(a, self.g, self.b.prepare(a, self.g, None)), "fixture"
+            )
+
+    def test_checkpoint(self):
+        self.page.set_content("<div>Confirm your identity</div>")
+        self.assertRaises(Danger, check, self.page)

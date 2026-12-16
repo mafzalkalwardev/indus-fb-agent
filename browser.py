@@ -1,0 +1,316 @@
+import re
+import time
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import quote, urljoin, urlsplit
+
+from store import config
+
+BASE = "https://www.facebook.com"
+ARTICLE = "[role=feed] > [role=article], [role=feed] > div [role=article]:not([role=article] [role=article]), main article"
+TEXT = "[data-ad-preview=message], [data-ad-comet-preview=message], [data-testid=post_message]"
+AUTHOR = "h2 a, h3 a, strong a"
+BOX = "[contenteditable=true][role=textbox], textarea"
+ALARM = re.compile(
+    r"captcha|confirm (?:it.s|your identity)|temporarily blocked|action blocked|couldn.t post|try again later|we restrict|unable to post|log in to facebook|inicia sesión en facebook|confirma tu identidad|bloqueado temporalmente|acción bloqueada|no se pudo publicar|pending admin approval|declined your request",
+    re.I,
+)
+
+
+class Danger(Exception):
+    pass
+
+
+class Layout(Exception):
+    pass
+
+
+class Questions(Exception):
+    pass
+
+
+def canonical(url, post=False):
+    u = urlsplit(urljoin(BASE, url))
+    if u.scheme != "https" or u.netloc not in [
+        "www.facebook.com",
+        "facebook.com",
+        "m.facebook.com",
+    ]:
+        raise Layout("host")
+    path = u.path.rstrip("/")
+    if (
+        not re.fullmatch(
+            r"/groups/[A-Za-z0-9._-]+"
+            + (r"/(?:posts|permalink)/[0-9A-Za-z]+" if post else ""),
+            path,
+        )
+        or ".." in path
+    ):
+        raise Layout("url")
+    return BASE + path.replace("/permalink/", "/posts/")
+
+
+def unique(loc):
+    if loc.count() != 1 or not loc.is_visible():
+        raise Layout("ambiguous element")
+    return loc
+
+
+def button(root, label):
+    return root.get_by_role("button", name=re.compile(label, re.I))
+
+
+def check(page):
+    if (
+        re.search(
+            r"/(login|checkpoint|captcha|recover|challenge|two_step_verification)",
+            page.url,
+        )
+        or page.locator('input[type=password],iframe[src*="captcha"]').count()
+        or ALARM.search(page.locator("body").inner_text(timeout=4000))
+        or button(page, "^(Log in|Iniciar sesión)$").count()
+    ):
+        raise Danger("account check or rejection")
+
+
+def number(text, unit):
+    m = re.search(r"(\d[\d.,]*)\s*([km])?\s*(?:" + unit + r")\b", text, re.I)
+    if not m:
+        return 0
+    raw, s = m.groups()
+    return (
+        int(float(raw.replace(",", ".")) * dict(k=1000, m=1000000)[s.lower()])
+        if s
+        else int(re.sub(r"\D", "", raw))
+    )
+
+
+def extract(a):
+    link = a.locator('a[href*="/posts/"],a[href*="/permalink/"]').first
+    url = canonical(link.get_attribute("href", timeout=1000), True)
+    stamp = a.locator("time[datetime],[data-utime],abbr[title]").first
+    if stamp.count():
+        iso = stamp.get_attribute("datetime")
+        epoch = stamp.get_attribute("data-utime")
+        if epoch:
+            ts = int(epoch)
+        elif iso:
+            dt = datetime.fromisoformat(iso)
+            if not dt.tzinfo:
+                raise Layout("timezone")
+            ts = dt.timestamp()
+        else:
+            raise Layout("time")
+    else:
+        label = link.get_attribute("aria-label") or link.inner_text()
+        m = re.fullmatch(
+            r"(\d+)\s*(m|min|minutes?|minutos?|h|hours?|horas?)", label.strip(), re.I
+        )
+        if not m:
+            raise Layout("time")
+        ts = time.time() - (int(m[1]) + 1) * (
+            3600 if m[2].lower().startswith("h") else 60
+        )
+    author = a.locator(AUTHOR).first.inner_text(timeout=1000).strip()
+    text = unique(a.locator(TEXT)).inner_text().strip()
+    if (
+        not author
+        or not text
+        or button(a, "^(See more|Ver más)$").count()
+        or re.search("anonymous|anónimo", author, re.I)
+    ):
+        raise Layout("incomplete")
+    return dict(
+        url=url,
+        author_name=author,
+        text=text,
+        posted_at=ts,
+        comments=number(a.inner_text(), "comments?|comentarios?"),
+    )
+
+
+class Browser:
+    def __init__(self, page, db):
+        self.p = page
+        self.db = db
+        page.set_default_timeout(6500)
+
+    def shot(self):
+        path = Path("state/shots") / f"{time.time_ns()}.png"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.p.screenshot(path=path, timeout=5000)
+        return str(path)
+
+    def go(self, url):
+        self.db.log("page " + url, None, "navigation", "start")
+        self.p.goto(url, wait_until="domcontentloaded", timeout=35000)
+        self.p.wait_for_timeout(2500)
+        check(self.p)
+        u = urlsplit(self.p.url)
+        if u.netloc != "www.facebook.com" or u.path.rstrip("/") != urlsplit(
+            url
+        ).path.rstrip("/"):
+            raise Danger("unexpected destination")
+        self.db.log("page " + url, None, "navigation", "ok")
+
+    def search(self, query):
+        self.go(BASE + "/search/groups/?q=" + quote(query))
+        results = []
+        for a in self.p.locator('[role=main] a[href*="/groups/"]').all():
+            try:
+                url = canonical(a.get_attribute("href"))
+            except Layout:
+                continue
+            if url not in results and url.split("/")[-1] not in [
+                "feed",
+                "discover",
+                "joins",
+            ]:
+                results.append(url)
+        if not results:
+            raise Layout("search")
+        return results
+
+    def about(self, url):
+        self.go(canonical(url) + "/about")
+        root = unique(self.p.locator("[role=main],main"))
+        text = root.inner_text()
+        name = unique(root.locator("h1")).inner_text()
+        if not re.search("About|Información|Rules|Reglas", text, re.I):
+            raise Layout("about")
+        if len(text) > 12000 or button(root, "^(See more|Ver más)$").count():
+            raise Layout("group rules incomplete")
+        return dict(
+            name=name,
+            url=url,
+            members=number(text, "members|miembros"),
+            activity=number(text, "posts? a day|posts? per day|publicaciones al día"),
+            privacy="private"
+            if re.search("private group|grupo privado", text, re.I)
+            else "public"
+            if re.search("public group|grupo público", text, re.I)
+            else "unknown",
+            rules=text[:12000],
+        )
+
+    def feed(self, g):
+        self.go(canonical(g["url"]))
+        articles = self.p.locator(ARTICLE).all()
+        if not articles:
+            raise Layout("no articles")
+        result = []
+        for a in articles:
+            link = a.locator('a[href*="/posts/"],a[href*="/permalink/"]').first
+            if not link.count():
+                continue
+            url = canonical(link.get_attribute("href"), True)
+            if not url.startswith(g["url"] + "/posts/"):
+                continue
+            if self.db.count("posts", "url=?", url):
+                continue
+            result.append(extract(a))
+        if not result and not any(
+            a.locator('a[href*="/posts/"],a[href*="/permalink/"]').count()
+            for a in articles
+        ):
+            raise Layout("feed links")
+        if not result:
+            # One bounded viewport scroll for a fully seen first screen.
+            self.p.mouse.wheel(0, 650)
+            self.p.wait_for_timeout(1300)
+            check(self.p)
+            for a in self.p.locator(ARTICLE).all():
+                link = a.locator('a[href*="/posts/"],a[href*="/permalink/"]').first
+                if not link.count():
+                    continue
+                url = canonical(link.get_attribute("href"), True)
+                if url.startswith(g["url"] + "/posts/") and not self.db.count(
+                    "posts", "url=?", url
+                ):
+                    result.append(extract(a))
+        return result
+
+    def prepare(self, a, g, p):
+        kind = a["type"]
+        self.go(canonical(p["url"], True) if p else canonical(g["url"]))
+        if kind == "join":
+            return unique(
+                button(self.p, "^(Join group|Unirte al grupo|Unirme al grupo)$")
+            )
+        if kind == "comment":
+            article = unique(
+                self.p.locator(ARTICLE).filter(
+                    has=self.p.locator(
+                        'a[href*="/posts/' + p["url"].split("/")[-1] + '"]'
+                    )
+                )
+            )
+            current = extract(article)
+            if (
+                any(current[k] != p[k] for k in ("author_name", "url", "text"))
+                or current["comments"] >= self.db.l["max_comments"]
+            ):
+                raise Danger("post changed")
+            box = unique(article.locator(BOX))
+        else:
+            unique(button(self.p, r"^(Write something|Escribe algo)")).click()
+            check(self.p)
+            box = unique(self.p.get_by_role("dialog").locator(BOX))
+        box.fill(a["final_text"])
+        check(self.p)
+        return box
+
+    def submit(self, a, g, box):
+        kind = a["type"]
+        check(self.p)
+        if kind == "comment":
+            box.press("Enter")
+        if kind == "post":
+            unique(button(self.p.get_by_role("dialog"), "^(Post|Publicar)$")).click()
+        if kind == "join":
+            box.click()
+            self.p.wait_for_timeout(1800)
+            check(self.p)
+            dlg = self.p.get_by_role("dialog")
+            if dlg.count():
+                bank = config("answers").get(g["language"], {})
+                fields = dlg.locator("textarea,input[type=text],[role=textbox]").all()
+                labels = [f.get_attribute("aria-label") for f in fields]
+                if (
+                    not fields
+                    or dlg.locator(
+                        "select,[role=radio],[role=checkbox],input:not([type=text])"
+                    ).count()
+                    or any(not bank.get(k) for k in labels)
+                ):
+                    raise Questions(
+                        "Join needs owner • "
+                        + g["url"]
+                        + " • "
+                        + str(labels)
+                        + " • "
+                        + dlg.inner_text()[:100]
+                    )
+                for field, label in zip(fields, labels):
+                    field.fill(bank[label])
+                check(self.p)
+                unique(button(dlg, "^(Submit|Enviar)$")).click()
+        self.p.wait_for_timeout(3000)
+        check(self.p)
+        if kind == "join":
+            if not button(
+                self.p,
+                "^(Pending|Cancel request|Joined|Pendiente|Cancelar solicitud|Miembro)$",
+            ).count():
+                raise Danger("join unconfirmed")
+        else:
+            match = self.p.get_by_text(a["final_text"], exact=True)
+            if not any(
+                m.is_visible()
+                and not m.locator(
+                    'xpath=ancestor-or-self::*[@contenteditable="true" or @role="dialog"]'
+                ).count()
+                for m in match.all()
+            ):
+                raise Danger("publication unconfirmed")
+        return self.shot()

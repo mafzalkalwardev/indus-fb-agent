@@ -1,0 +1,41 @@
+company:
+  legal_name: "Indus Transport LLC"
+  brand_name: "<name drivers will see>"
+  mc_number: "<MC#>"
+  dot_number: "<DOT#>"
+  founded: "2025-06"
+  location: "<city, state>"
+  website: "<url or none>"
+contact:
+  phone: "<number>"
+  whatsapp: "<number>"
+  email: "<email>"
+  preferred_cta: "<dm | whatsapp | phone>"
+  hours: "<days/hours and timezone>"
+services:
+  - "Load booking / dispatch for owner-operators"
+  - "<paperwork, invoicing, broker negotiation, etc.>"
+pricing:
+  model: "<percent of gross | flat weekly | other>"
+  rate: "<e.g. 5%>"
+  disclose_in_public_posts: false   # true means mention price up front
+equipment_supported: ["dry van", "reefer", "flatbed", "box truck", "<...>"]
+lanes_or_regions: ["<states or regions you can serve>"]
+languages:
+  - code: en
+    support_available: true
+  - code: es
+    support_available: true     # set false if no Spanish-speaking dispatcher
+proof_points:                   # only true, checkable claims
+  - "<e.g. years of experience>"
+  - "<e.g. broker relationships, number of drivers served>"
+differentiators: ["<what really sets you apart>"]
+claims_forbidden:               # the agent must never say these
+  - "guaranteed income"
+  - "guaranteed loads"
+  - "<anything you cannot back up>"
+requirements_for_drivers: ["active MC/authority", "insurance", "<...>"]
+tone:
+  en: "friendly, direct, professional, short"
+  es: "cercano, directo, profesional, corto"
+blocked_words: ["<words to avoid>"]
