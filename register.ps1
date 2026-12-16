@@ -5,5 +5,4 @@ $action = New-ScheduledTaskAction -Execute $python -Argument 'main.py run' -Work
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
 $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
 $settings = New-ScheduledTaskSettingsSet -RestartCount 20 -RestartInterval (New-TimeSpan -Minutes 5) -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
-Register-ScheduledTask -TaskName 'Indus Outreach' -Action $action -Trigger $trigger -Principal $principal -Settings $settings
-
+Register-ScheduledTask -Force -TaskName 'Indus Outreach' -Action $action -Trigger $trigger -Principal $principal -Settings $settings

@@ -26,6 +26,10 @@ def validate(l):
     ):
         if type(l[k]) != int or l[k] < 1:
             raise ValueError(k)
+    if not all(
+        type(l[k]) in (float, int) for k in ("auto_confidence", "reply_confidence")
+    ):
+        raise ValueError("confidence")
     if not (
         l["author_days"] >= 14
         and l["promo_days"] >= 3
@@ -53,7 +57,15 @@ def key(author):
 
 def eligible(db, p, c):
     l = db.l
-    if c["category"] != "driver_needs_load":
+    import re
+
+    if re.search(
+        r"\b(no dispatchers?|do not contact|don.t contact|no soliciting|no despachadores|no me contacten|no quiero despacho|no gracias|no thanks)\b",
+        p.get("text", ""),
+        re.I,
+    ):
+        return "suppressed"
+    if c["category"] != "driver_needs_load" or c["confidence"] < 0.5:
         return "ignore"
     if (
         c["language"] not in ("en", "es")
@@ -87,9 +99,14 @@ def blocked(db, kind, g=None, p=None, c=None):
         return "paused"
     if not l["start"] <= db.local().hour < l["end"]:
         return "inactive"
-    diagnostic=kind=="diagnostic"
-    if diagnostic:kind="visit"
-    if not diagnostic and db.get("phase", 0) < dict(visit=1, comment=2, join=3, post=3, search=3)[kind]:
+    diagnostic = kind == "diagnostic"
+    if diagnostic:
+        kind = "visit"
+    if (
+        not diagnostic
+        and db.get("phase", 0)
+        < dict(visit=1, comment=2, join=3, post=3, search=3)[kind]
+    ):
         return "phase"
     if (
         db.count(
@@ -155,4 +172,3 @@ def blocked(db, kind, g=None, p=None, c=None):
         why = eligible(db, p, c)
         if why != "qualified":
             return why
-

@@ -1,6 +1,62 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Indus • Dispatch monitor</title><link rel="stylesheet" href="/static/style.css"><script defer src="/static/app.js"></script></head>
-<body><section id="entry"><div class="login"><div class="brand"></div><h1>Unlock the monitor</h1><p>Copy the access key from <b>state/dashboard.token</b> or <b>state/demo.token</b> for the demo.</p><input type="password" id="key" autocomplete="off" placeholder="Local access key" aria-label="Access key"><button class="primary" id="unlock">Unlock dashboard →</button><p id="err"></p></div></section>
-<div id="shell" hidden><aside><div class="brand"></div><small>OPERATIONS</small><nav></nav><div id="asidefoot"></div></aside>
-<main><header><div class="line"><button id="menu" aria-label="Menu">☰</button><h1 id="title"></h1><span id="mode"></span></div><div class="line"><span id="live"></span><button id="theme" aria-label="Toggle theme"></button><button id="lock" aria-label="Lock dashboard"></button></div></header>
-<div id="warning"></div><div id="body"></div></main></div>
-<dialog><div class="between"><h2 id="caption"></h2><button id="close">Close ×</button></div><div id="detail"></div></dialog><div id="toast" hidden></div></body></html>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Indus • Dispatch monitor</title>
+    <link rel="stylesheet" href="/static/style.css" />
+    <script defer src="/static/app.js"></script>
+  </head>
+  <body>
+    <section id="entry">
+      <div class="login">
+        <div class="brand"></div>
+        <h1>Unlock the monitor</h1>
+        <p>
+          Copy the access key from <b>state/dashboard.token</b> or
+          <b>state/demo.token</b> for the demo.
+        </p>
+        <input
+          type="password"
+          id="key"
+          autocomplete="off"
+          placeholder="Local access key"
+          aria-label="Access key"
+        /><button class="primary" id="unlock">Unlock dashboard →</button>
+        <p id="err"></p>
+      </div>
+    </section>
+    <div id="shell" hidden>
+      <aside>
+        <div class="brand"></div>
+        <small>OPERATIONS</small>
+        <nav></nav>
+        <div id="asidefoot"></div>
+      </aside>
+      <main>
+        <header>
+          <div class="line">
+            <button id="menu" aria-label="Menu">☰</button>
+            <h1 id="title"></h1>
+            <span id="mode"></span>
+          </div>
+          <div class="line">
+            <span id="live"></span
+            ><button id="theme" aria-label="Toggle theme"></button
+            ><button id="lock" aria-label="Lock dashboard"></button>
+          </div>
+        </header>
+        <div id="warning"></div>
+        <div id="body"></div>
+      </main>
+    </div>
+    <dialog>
+      <div class="between">
+        <h2 id="caption"></h2>
+        <button id="close">Close ×</button>
+      </div>
+      <div id="detail"></div>
+    </dialog>
+    <div id="toast" hidden></div>
+  </body>
+</html>

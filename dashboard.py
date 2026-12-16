@@ -1,32 +1,42 @@
 """Loopback dashboard. No Facebook worker or provider calls in demo mode."""
 
-import json, os, re, secrets, shutil, threading, csv, io, tempfile, hmac
+import hmac
+import json
+import re
+import secrets
+import shutil
+import tempfile
+import threading
+from datetime import timedelta
 from pathlib import Path
-from datetime import datetime, timedelta
+
 import yaml
-from flask import Flask, request, abort, jsonify, send_file, g
+from flask import Flask, abort, g, jsonify, request, send_file
 from werkzeug.serving import make_server
+
+from agent import Agent
+from browser import canonical
+from demo import FixtureModel
+from language import CATEGORIES, Model
 from operations import (
-    checklist,
+    EDITABLE,
     change_phase,
+    checklist,
+    evaluate,
+    import_labels,
+    missing,
     read_config,
     save_config,
-    missing,
-    EDITABLE,
-    import_labels,
-    evaluate,
     transaction,
 )
-from language import Model, CATEGORIES
-from browser import Layout, canonical
-from agent import Agent
 from store import Store
-from demo import FixtureModel
 
 
 def seed(path):
+    import sqlite3
+    import time
+
     from demo import setup
-    import sqlite3, time
 
     a, _ = setup()
     db = a.db
@@ -209,8 +219,14 @@ def overview(db):
         db.get("next", 0),
         db.get("visit_due", 0),
         db.get("pause", 0),
-        db.one("select min(last_visit) t from groups where status='joined'").get("t")
-        or 0,
+        (
+            db.one("select min(last_visit) t from groups where status='joined'").get(
+                "t"
+            )
+            or 0
+        )
+        + l["refresh_minutes"] * 60,
+        n,
     )
     if usage["visit"][0] >= usage["visit"][1] or not active:
         next_visit = max(
@@ -250,9 +266,17 @@ def fetch(db, page):
             "select action,outcome,ts,group_id,message from events order by ts desc limit 5"
         )
     if page == "leads":
-        return db.all(
+        rows = db.all(
             """select l.*,p.text,p.language,p.url,p.classification_json,p.group_id,g.name,a.draft,a.final_text,a.approved_by,a.status decision,a.created,a.sent_at,a.id aid,a.expires from leads l join posts p on p.id=l.post_id join groups g on g.id=p.group_id left join actions a on a.post_id=p.id order by l.created_at desc"""
         )
+        hist = {}
+        for event in db.all(
+            "select action_id,status,ts,source from history order by id"
+        ):
+            hist.setdefault(event["action_id"], []).append(event)
+        for row in rows:
+            row["history"] = hist.get(row["aid"], [])
+        return rows
     if page == "approvals":
         return db.all(
             """select a.id,a.group_id,a.post_id,a.draft,a.type,a.expires,g.name,g.rules_text,g.promo_policy,g.comments,coalesce(p.language,g.language) language,p.author_name,p.text from actions a join groups g on g.id=a.group_id left join posts p on p.id=a.post_id where a.status='pending' order by a.created desc"""
@@ -361,7 +385,9 @@ def mutate(db, d):
                 "phase", 0
             ) < (3 if op in ("join", "promo") else 2):
                 raise ValueError()
-            return a.command(f"{op} {i} " + (v if op == "edit" else ""))
+            return a.command(
+                f"{op} {i} " + (v if op == "edit" else ""), source="dashboard"
+            )
         if op == "block-author":
             row = db.one(
                 "select l.id from leads l join actions a on a.post_id=l.post_id where a.id=? and a.status='pending'",
@@ -476,7 +502,6 @@ def make_app(path, token, demo=False):
     @app.get("/api/<page>")
     def data(page):
         db = g.db
-        db.cleanup()
         return jsonify(csrf=csrf, overview=overview(db), data=fetch(db, page))
 
     @app.get("/shot/<name>")

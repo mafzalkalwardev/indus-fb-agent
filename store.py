@@ -22,6 +22,11 @@ create table if not exists actions(id integer primary key,type,group_id,post_id,
 create table if not exists authors_contacted(author_key primary key,last_contacted_at,outcome);
 create table if not exists events(id integer primary key,level,message,ts,group_id,action,outcome);
 create table if not exists outbox(id integer primary key,message,created);
+create table if not exists history(id integer primary key, action_id integer, status text, ts real, source text);
+create trigger if not exists action_history after update of status on actions when old.status != new.status
+begin
+ insert into history(action_id,status,ts,source) values(new.id,new.status,unixepoch(),coalesce(new.approved_by,'system'));
+end;
 create table if not exists daily(day primary key,leads,replies,responses,joined,stops);
 """
 
@@ -37,7 +42,7 @@ class Store:
             "create table if not exists labels(id integer primary key,text unique,language,category)"
         )
         self.run("create index if not exists event_ts on events(ts,action)")
-        self.run("pragma user_version=2")
+        self.run("pragma user_version=3")
         self.l = config("limits")
         self.zone = ZoneInfo(self.l["timezone"])
 

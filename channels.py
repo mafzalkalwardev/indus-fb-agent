@@ -64,8 +64,8 @@ class Telegram:
 def mirror(db):
     if not os.getenv("SHEET_ID") or db.get("sync", 0) > db.now() - 300:
         return
-    from google.auth.transport.requests import AuthorizedSession
     import google.oauth2.service_account
+    from google.auth.transport.requests import AuthorizedSession
 
     creds = google.oauth2.service_account.Credentials.from_service_account_file(
         os.environ["GOOGLE_APPLICATION_CREDENTIALS"],
@@ -96,4 +96,3 @@ def mirror(db):
     for d in data:
         db.set(d["range"].split("!")[0], len(d["values"]))
     db.set("sync", db.now())
-

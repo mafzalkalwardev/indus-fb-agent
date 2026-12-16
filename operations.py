@@ -1,14 +1,20 @@
 """Shared operating policy for CLI, worker and dashboard."""
 
-import os, logging, sqlite3, json, csv, io
-from logging.handlers import RotatingFileHandler
+import csv
+import io
+import logging
+import os
+import sqlite3
 from contextlib import contextmanager
 from datetime import timedelta
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from zoneinfo import ZoneInfo
+
 import yaml
-from governor import validate, DAY
-from language import CATEGORIES, version, complete
+
+from governor import DAY, validate
+from language import CATEGORIES, complete, version
 from store import config
 
 
@@ -235,7 +241,13 @@ def save_config(db, name, value):
 
 
 def parse_labels(text):
-    rows = list(csv.DictReader(io.StringIO(text.lstrip("\ufeff"))))
+    text = text.lstrip("\ufeff")
+    if text.lstrip().startswith("{"):
+        import json
+
+        rows = [json.loads(line) for line in text.splitlines() if line.strip()]
+    else:
+        rows = list(csv.DictReader(io.StringIO(text)))
     if not rows or len(rows) > 2000:
         raise ValueError("empty or large")
     clean = []
@@ -318,7 +330,18 @@ def evaluate(db, model, real=False):
                 )
             )
         db.set("progress", [i + 1, len(rows)])
-    passed = real and type(model) is Model and not db.get("demo")
+    import json
+
+    synthetic = {
+        json.loads(x)["text"].strip().casefold()
+        for x in Path("eval/SYNTHETIC.jsonl").read_text(encoding="utf8").splitlines()
+    }
+    passed = (
+        real
+        and type(model) is Model
+        and not db.get("demo")
+        and not any(r["text"].strip().casefold() in synthetic for r in rows)
+    )
     for m in results.values():
         m["precision"] = m["tp"] / max(1, m["tp"] + m["fp"])
         m["recall"] = m["tp"] / max(1, m["tp"] + m["fn"])

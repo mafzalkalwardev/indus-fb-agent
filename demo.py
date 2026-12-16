@@ -94,3 +94,37 @@ def run():
     print("\nApproval simulation:", a.command("approve 1"), a.command("skip 2"))
     print(a.db.status())
     print("No external calls or Facebook submissions.")
+
+
+def monitor():
+    """Offline read-only replay through the same parser and ingestion path."""
+    from pathlib import Path
+
+    from playwright.sync_api import sync_playwright
+
+    from browser import Browser
+    from governor import blocked
+
+    a, g = setup()
+    a.db.set("phase", 1)
+    with sync_playwright() as pw:
+        chrome = pw.chromium.launch(channel="chrome", headless=True)
+        page = chrome.new_page()
+        page.route("**/*", lambda route: route.abort())
+        b = Browser(page, a.db)
+        for fixture in ("feed", "feed-es", "feed"):
+            if blocked(a.db, "visit", g):
+                raise RuntimeError("fixture blocked")
+            b.go = lambda url: page.set_content(
+                Path("tests/fixtures", fixture + ".html").read_text(encoding="utf8")
+            )
+            a.db.log("synthetic", g["id"], "visit", "start")
+            rows = b.feed(g)
+            print(fixture, len(rows), "new")
+            for post in rows:
+                a.ingest(g, post)
+        chrome.close()
+    print(a.db.status())
+    for item in a.db.all("select message from outbox"):
+        print(item["message"])
+    print("Synthetic replay only. No external requests or submissions.")

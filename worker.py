@@ -7,8 +7,8 @@ from browser import Danger, Layout, Questions, check
 from channels import mirror
 from governor import DAY, blocked
 from language import fingerprint, safe, version
-from store import config
 from operations import backup, enforce, missing
+from store import config
 
 
 def gate(db, n):
@@ -92,6 +92,8 @@ class Worker:
             return False
         if db.get("phase", 0) < 3 and kind != "comment":
             return False
+        if missing(a.profile):
+            raise Danger("incomplete profile")
         if fingerprint(a.profile) != item["profile"] or (
             kind != "join" and not safe(item["final_text"], a.profile)
         ):
@@ -140,9 +142,10 @@ class Worker:
         db.run("begin immediate")
         try:
             db.run(
-                "update actions set status='sent',sent_at=?,screenshot_path=? where id=?",
+                "update actions set status='sent',sent_at=?,screenshot_path=?,final_text=? where id=?",
                 db.now(),
                 shot,
+                item.get("submitted_text", item["final_text"]),
                 item["id"],
             )
             if p:
@@ -158,7 +161,7 @@ class Worker:
                 db.alert(
                     f"Check membership manually. Use joined {gid} or declined {gid} when confirmed."
                 )
-            db.log("confirmed", gid, kind, "ok")
+            db.log("confirmed • " + str(shot), gid, kind, "ok")
             db.alert(f"Sent {kind} #{item['id']} in group {gid}")
             db.run("commit")
         except Exception:
@@ -275,6 +278,8 @@ class Worker:
         db = self.db
         recover(db)
         while True:
+            if not db.get("phase") or db.get("stop") or db.get("pause", 0) > db.now():
+                return
             try:
                 db.set("heartbeat", db.now())
                 db.cleanup()
@@ -310,8 +315,6 @@ class Worker:
                     if db.get("phase", 0) >= 2 and missing(self.a.profile):
                         raise Danger("Incomplete company profile")
                     self.tick()
-                if db.get("stop"):
-                    continue
             except Exception as e:
                 try:
                     shot = self.b.shot()
@@ -343,4 +346,3 @@ class Worker:
                     db.alert("Sheet sync failed • retry in 15 min")
                     db.set("sync_retry", db.now() + 900)
             time.sleep(5)
-

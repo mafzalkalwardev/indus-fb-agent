@@ -1,7 +1,8 @@
 import json
 
 from governor import DAY, blocked, eligible, key
-from language import DRAFT, fingerprint, options, safe, similar
+from language import DRAFT, complete, fingerprint, options, safe, similar
+from store import config
 
 
 def score(info, r):
@@ -95,7 +96,7 @@ class Agent:
                     db.now(),
                 ).lastrowid
                 db.alert(
-                    f"Lead {lid} • {g['name']} • {p['author_name']} • {c['language']} {c['confidence']}\n{p['url']}\n{p['text'][:550]}"
+                    f"Lead {lid} • {g['name']} • {p['author_name']} • {c['language']} {c['confidence']}\n{p['url']}\n{p['text'][:550]}\n{c['category']} • {c['reason'][:160]}"
                 )
             elif why == "review":
                 db.alert(f"Review only • {p['url']}\n{p['text'][:400]}")
@@ -128,7 +129,19 @@ class Agent:
             ):
                 return "ineligible"
             db.run("update groups set status='queued' where id=?", gid)
-            draft = "Request membership using approved answers only"
+            bank = (
+                db.get("demo_answers", {"en": {}, "es": {}})
+                if db.get("demo")
+                else config("answers")
+            )[g["language"]]
+            draft = json.dumps(bank, ensure_ascii=False, sort_keys=True, indent=2)
+            if (
+                len(draft) > 2000
+                or not complete(self.profile)
+                or any(not safe(v, self.profile) for v in bank.values())
+            ):
+                db.run("update groups set status='candidate' where id=?", gid)
+                return "Check answer bank and profile"
         else:
             why = blocked(db, kind, g, p, c)
             if why:
@@ -202,7 +215,7 @@ class Agent:
         )
         return f"Queued {i}"
 
-    def command(self, text):
+    def command(self, text, source="telegram"):
         db = self.db
         db.cleanup()
         cmd, *args = text.strip().split(maxsplit=2)
@@ -307,17 +320,36 @@ class Agent:
         draft = a["draft"]
         if cmd == "edit":
             draft = args[1]
+            if a["type"] == "join":
+                try:
+                    answers = json.loads(draft)
+                    allowed = json.loads(a["draft"])
+                except ValueError:
+                    return "Use the JSON answer bank"
+                if not isinstance(answers, dict) or any(
+                    k not in allowed or v != allowed[k] for k, v in answers.items()
+                ):
+                    return "Only remove answers. Add new answers in settings."
             # Retain the verified contact instruction when the owner edits the body.
             cta = a["draft"].rsplit(". ", 1)[-1]
             if a["type"] != "join" and (
                 not draft.endswith(cta) or draft.count(cta) != 1
             ):
                 return "Keep the original last sentence, including contact details"
+            if a["type"] != "join":
+                import re
+
+                body = draft[: -len(cta)]
+                if re.search(
+                    r"\d{4,}|\b(?:whatsapp|dm|call|llama|rates?|loads? ready|loads? available|cargas disponibles|we have|tenemos|pago|pay|earn|aseguro|te consigo|te garantizo)\b",
+                    body,
+                    re.I,
+                ):
+                    return "Unverified claim or extra contact"
             if a["type"] == "comment" and len(draft.split()) > 65:
                 return "Keep the reply short"
-            if (
-                a["type"] == "join"
-                or not safe(draft, self.profile)
+            if a["type"] != "join" and (
+                not safe(draft, self.profile)
                 or self.profile["company"]["brand_name"] not in draft
             ):
                 return "Unsafe edit or missing brand"
@@ -352,5 +384,11 @@ class Agent:
             return "Already decided or expired"
         if a["type"] == "join" and cmd == "skip":
             db.run("update groups set status='candidate' where id=?", a["group_id"])
-        db.log(f"{cmd} {i}", a["group_id"], "decision", state)
+        db.run(
+            "update history set source=? where action_id=? and status=?",
+            source,
+            i,
+            state,
+        )
+        db.log(f"{cmd} {i} via {source}", a["group_id"], "decision", state)
         return state

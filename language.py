@@ -48,10 +48,13 @@ class Model:
             ],
         }
         reserve = len(json.dumps(payload).encode()) + 600
-        used = db.get(k, 0)
-        if used + reserve > db.l["monthly_tokens"]:
-            raise ValueError("budget")
-        db.set(k, used + reserve)
+        from operations import transaction
+
+        with transaction(db):
+            used = db.get(k, 0)
+            if used + reserve > db.l["monthly_tokens"]:
+                raise ValueError("budget")
+            db.set(k, used + reserve)
         res = requests.post(
             os.environ["LLM_URL"],
             headers={"Authorization": "Bearer " + os.environ["LLM_KEY"]},
@@ -60,7 +63,10 @@ class Model:
         )
         res.raise_for_status()
         body = res.json()
-        db.set(k, used + body.get("usage", {}).get("total_tokens", reserve))
+        with transaction(db):
+            tokens = body.get("usage", {}).get("total_tokens", reserve)
+            db.set(k, db.get(k) - reserve + tokens)
+            db.log(str(tokens), None, "tokens", "used")
         db.set("llm_at", db.now())
         return json.loads(body["choices"][0]["message"]["content"])
 
@@ -92,6 +98,10 @@ class Model:
                 or (k != "available_date" and c[k].casefold() not in text.casefold())
             ):
                 c[k] = None
+        if c["available_date"]:
+            from datetime import date
+
+            date.fromisoformat(c["available_date"])
         return c
 
     def rules(self, text):
@@ -162,7 +172,7 @@ def safe(text, p):
     return (
         0 < len(text) <= 480
         and not re.search(
-            r"guarant|garant[ií]|promis|promet|aseguramos|asegurad[oa]|promesa|tasas? fijas?|fixed rates?|\d+%|ganancia|ingresos|ssn|bank|seguro social|bancari|income|earnings|\$|https?://",
+            r"guarant|garant|we (?:have|offer|provide|ensure|get you) (?:loads|freight|rates)|tenemos cargas|ofrecemos cargas|rates? (?:of|from)|cargas seguras|promis|promet|aseguramos|asegurad[oa]|promesa|tasas? fijas?|fixed rates?|\d+%|ganancia|ingresos|ssn|bank|seguro social|bancari|income|earnings|\$|https?://",
             text,
             re.I,
         )

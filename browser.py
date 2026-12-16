@@ -1,3 +1,4 @@
+import json
 import re
 import time
 from datetime import datetime
@@ -221,7 +222,12 @@ class Browser:
             for a in articles
         ):
             raise Layout("feed links")
-        if not result:
+        if (
+            not result
+            and not diagnostic
+            and not self.db.get("stop")
+            and self.db.now() >= self.db.get("pause", 0)
+        ):
             # One bounded viewport scroll for a fully seen first screen.
             self.p.mouse.wheel(0, 650)
             self.p.wait_for_timeout(1300)
@@ -277,12 +283,16 @@ class Browser:
         if kind == "post":
             unique(button(self.p.get_by_role("dialog"), "^(Post|Publicar)$")).click()
         if kind == "join":
+            a["submitted_text"] = "No questions shown"
             box.click()
             self.p.wait_for_timeout(1800)
             check(self.p)
             dlg = self.p.get_by_role("dialog")
             if dlg.count():
-                bank = config("answers").get(g["language"], {})
+                configured = config("answers").get(g["language"], {})
+                bank = json.loads(a["final_text"]) if "final_text" in a else configured
+                if any(configured.get(k) != v for k, v in bank.items()):
+                    raise Danger("answer bank changed")
                 fields = dlg.locator("textarea,input[type=text],[role=textbox]").all()
                 labels = [f.get_attribute("aria-label") for f in fields]
                 if (
@@ -300,6 +310,9 @@ class Browser:
                         + " • "
                         + dlg.inner_text()[:100]
                     )
+                a["submitted_text"] = json.dumps(
+                    {k: bank[k] for k in labels}, ensure_ascii=False
+                )
                 for field, label in zip(fields, labels):
                     field.fill(bank[label])
                 check(self.p)
