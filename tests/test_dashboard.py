@@ -133,6 +133,18 @@ def test_screens(web):
             p.wait_for_selector(".hero.off")
             p.locator('[data-act="resume"]').click()
             p.wait_for_selector(".hero:not(.off)")
+            for width in (320, 768, 1024, 1440):
+                p.set_viewport_size(dict(width=width, height=900))
+                for view in "Overview Leads Approvals Groups Activity Settings Evaluation Phase".split():
+                    if width <= 850:
+                        p.click("#menu")
+                    p.locator('nav [data-id="' + view + '"]').click()
+                    p.wait_for_function(
+                        "v=>document.querySelector('#title').textContent===v", arg=view
+                    )
+                    assert p.evaluate(
+                        "document.documentElement.scrollWidth<=innerWidth"
+                    ), (width, view)
             assert not errors, errors
             chrome.close()
     finally:

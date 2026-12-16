@@ -1,5 +1,8 @@
 name: Pilot checks
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
 permissions:
   contents: read
 jobs:
@@ -17,4 +20,5 @@ jobs:
       - run: python -m pytest -q
       - run: python main.py dry-run
       - run: python -m compileall -q *.py tests
+
 

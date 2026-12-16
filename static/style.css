@@ -33,7 +33,7 @@ body {
   background: var(--bg);
   color: var(--ink);
   font:
-    14px/1.48 "Segoe UI",
+    14px/1.48 "Source Sans 3", "Segoe UI",
     Arial,
     sans-serif;
   font-variant-numeric: tabular-nums;
@@ -769,3 +769,21 @@ dialog img {
     gap: 6px;
   }
 }
+
+h1, h2 {font-family:"Barlow Condensed","Segoe UI",sans-serif}
+button,select,input:not([type=checkbox]) {min-height:44px}
+header button {min-width:44px}
+main, .grid > *, article {min-width:0}
+h1, h2, h3, .tools, .between {overflow-wrap:anywhere}
+@media(max-width:380px) {
+  header {flex-wrap:wrap}
+  #title{font-size:16px}
+  header .line {gap:4px}
+  .hero .tools{display:grid;grid-template-columns:1fr 1fr}
+  .hero button,.hero select{padding:8px;font-size:13px}
+  .meter .value {font-size:12px}
+  .meter strong{font-size:21px}
+  .login{padding:18px;min-width:0}
+  #mode{font-size:8px}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
