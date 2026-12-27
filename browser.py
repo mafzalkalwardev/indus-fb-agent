@@ -109,20 +109,29 @@ def number(text, unit):
 
 
 def post_time(link, now):
-    stamp = link.locator("time[datetime],[data-utime]").first
-    if stamp.count():
-        epoch = stamp.get_attribute("data-utime")
-        iso = stamp.get_attribute("datetime")
-        try:
-            if epoch and epoch.isdigit():
-                return int(epoch)
-            if iso:
-                dt = datetime.fromisoformat(iso)
-                if dt.tzinfo:
-                    return dt.timestamp()
-        except (ValueError, OverflowError):
-            pass
-    for value in (link.get_attribute("aria-label"), link.get_attribute("title"), link.inner_text()):
+    return parse_stamp(link.evaluate(STAMP), now)
+
+
+STAMP = """node => {
+    const time = node.matches('time[datetime],[data-utime]') ? node :
+        node.querySelector('time[datetime],[data-utime]');
+    return [time?.getAttribute('data-utime'), time?.getAttribute('datetime'),
+            node.getAttribute('aria-label'), node.title, node.innerText];
+}"""
+
+
+def parse_stamp(fields, now):
+    epoch, iso, *labels = fields
+    try:
+        if epoch and epoch.isascii() and epoch.isdigit() and len(epoch) <= 10:
+            return int(epoch)
+        if iso:
+            dt = datetime.fromisoformat(iso)
+            if dt.tzinfo:
+                return dt.timestamp()
+    except (ValueError, OverflowError):
+        return None
+    for value in labels:
         if not value:
             continue
         label = re.sub(r"[\u200b-\u200f\u202a-\u202e\u2066-\u2069]", "", value)
@@ -138,6 +147,40 @@ def post_time(link, now):
                        {"s": 1, "m": 60, "h": 3600, "d": 86400}[unit[0]])
             return now - (int(match[1]) + 1) * seconds
     return None
+
+
+def parent_time(message, url, now):
+    """Only trust the parent header before the body, never a reply or shared link."""
+    candidates = message.evaluate("""(body, [path, selector]) => {
+        const stamp = """ + STAMP + """;
+        const root = body.closest('[role=feed] > div, [role=feed] > article, [role=article], main article');
+        if (!root) return [];
+        const group = path.split('/posts/')[0];
+        const fields = [];
+        for (const node of root.querySelectorAll('a[href],time,abbr,[data-utime],[aria-label],[title]')) {
+            if (!(node.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING)) break;
+            if (node.contains(body) || node.closest(selector + ',[hidden],[aria-hidden=true],h2,h3,h4,[role=heading]'))
+                continue;
+            if (node.closest('[role=article],article') !== body.closest('[role=article],article')) continue;
+            const link = node.closest('a[href]');
+            if (link) {
+                let target;
+                try { target = new URL(link.getAttribute('href'), 'https://www.facebook.com'); }
+                catch { continue; }
+                if (!['https://www.facebook.com','https://facebook.com','https://m.facebook.com'].includes(target.origin)
+                    || [...target.searchParams.keys()].some(k => k.endsWith('comment_id'))) continue;
+                const dest = target.pathname.replace(/[/]$/, '').replace('/permalink/', '/posts/');
+                if (dest !== path && dest !== group) continue;
+            } else if (!node.matches('time,abbr,[data-utime],[role=link][aria-label]')) continue;
+            if (node.closest('[role=button],button,[data-testid=comment_body]')) continue;
+            fields.push(stamp(node));
+            if (fields.length > 24) return [];
+        }
+        return fields;
+    }""", [urlsplit(url).path, TEXT])
+    times = {parse_stamp(fields, now) for fields in candidates}
+    times.discard(None)
+    return times.pop() if len(times) == 1 else None
 
 
 def pilot_source(card, group):
@@ -220,7 +263,7 @@ def extract(a, allow_partial=False, source=None):
         url = canonical(link.get_attribute("href", timeout=1000), True)
     else:
         url, link = source
-    ts = post_time(link, time.time()) if link is not None else None
+    ts = post_time(link, time.time()) if not allow_partial and link is not None else None
     if ts is None and not allow_partial:
         raise Layout("unsupported post time")
     author_link = a.locator(AUTHOR).first
@@ -257,6 +300,8 @@ def extract(a, allow_partial=False, source=None):
     author = author_link.inner_text(timeout=1500).strip()
     if message.count() != 1 or not message.is_visible():
         raise Layout("missing or ambiguous post text")
+    if allow_partial:
+        ts = parent_time(message, url, time.time())
     text = message.inner_text(timeout=1500).strip()
     if not author or not text or re.search("anonymous|anónimo", author, re.I):
         raise Layout("missing author or post text")

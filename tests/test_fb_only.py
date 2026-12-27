@@ -44,6 +44,10 @@ def test_facebook_only(tmp_path, monkeypatch, hour):
     assert check().status_code == 409
     assert browser.feed.call_count == 1
     db.run("update groups set last_visit=0")
+    browser.feed.return_value = [dict(url="sample", author_name="fixture", text="sample",
+                                      posted_at=None, comments=77)]
+    assert "Missing timestamps: 1. Missing comment counts: 0." in check().json["message"]
+    db.run("update groups set last_visit=0")
     browser.feed.return_value = []
     assert check().status_code == 409 and db.get("stop")
     db.conn.close()

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Read additional parent header time formats and report missing dates separately from comment counts.
+
 - Recognize zero comments with clear English or Spanish controls. Treat uncertain counts as unknown.
 - Share feed parsing across scans and worker scrolls. Log skipped cards, keep incomplete metadata out of qualification and stop on unreadable feeds.
 - Exclude marked user content from warning phrases while preserving stops for system notices and account challenges.

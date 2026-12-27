@@ -124,7 +124,10 @@ def facebook_check(db, gid, scan=False, scheduled=False):
         return "Test interrupted.", 409
     db.set("feed_at", db.now())
     partial = sum(row.get("posted_at") is None or row.get("comments") is None for row in rows)
-    warning = f"{partial} missing timestamps or comment counts. Excluded from qualification." if partial else None
+    missing_dates = sum(row.get("posted_at") is None for row in rows)
+    missing_counts = sum(row.get("comments") is None for row in rows)
+    warning = (f"Missing timestamps: {missing_dates}. Missing comment counts: {missing_counts}. "
+               f"Excluded from qualification: {partial}.") if partial else None
     db.set("feed_error", warning)
     unique = len({row["url"] for row in rows})
     message = f"Checked {len(rows)} posts ({unique} unique)."

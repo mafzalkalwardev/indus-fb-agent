@@ -342,6 +342,32 @@ class DOM(unittest.TestCase):
         html = html.replace('<div data-ad-preview="message">Seeking freight</div>', '')
         self.assertRaises(Layout, self.b.feed, self.g, diagnostic=True, pilot=True)
 
+    def test_parent_header_times(self):
+        from browser import extract, pilot_source
+        now = 1800000000
+        for header, expected in [
+            ('<a href="/groups/example" data-utime="1799999880">Post</a>', now - 120),
+            ('<time datetime="2027-01-15T07:58:00Z"></time>', now - 120),
+            ('<a href="/groups/example">Group</a><a href="/groups/example/?ref=x"><span aria-label="hace 2 horas">...</span></a>', now - 10800),
+            ('<a href="/groups/example/posts/81">Post</a><abbr title="3 minutes ago"></abbr>', now - 240),
+            ('<span role="link" aria-label="5 minutes ago">...</span>', now - 360),
+            ('<a href="/groups/example">2h</a><a href="/groups/example">3m</a>', None),
+            ('<a href="/groups/example/?comment_id=5">2m</a>', None),
+            ('<a href="/groups/other">5m</a>', None),
+            ('<time datetime="2027-01-15T07:58:00"></time>', None),
+            ('', None),
+        ]:
+            with self.subTest(header=header), patch("browser.time.time", return_value=now):
+                self.page.set_content(f"""<div role="feed"><div>
+                  <h3><a href="/groups/example/user/42">Driver</a></h3>{header}
+                  <p data-ad-preview="message">Looking for freight <time data-utime="1799999999">1s</time></p>
+                  <div role="article" aria-label="Comment by Other">
+                    <a href="/groups/example/posts/81/?comment_id=3">1m</a></div>
+                  </div></div>""")
+                card = self.page.locator('[role=feed] > div')
+                row = extract(card, True, pilot_source(card, self.g["url"]))
+                self.assertEqual(row["posted_at"], expected)
+
     def test_relative_post_times(self):
         from browser import post_time
         for label, age in [("2 hrs ago", 10800), ("hace 3 minutos", 240),
