@@ -1,3 +1,4 @@
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -234,6 +235,24 @@ class DOM(unittest.TestCase):
             self.assertEqual(self.b.feed(self.g, diagnostic=True, pilot=True), [row])
         with patch("browser.extract", side_effect=Danger("account warning")):
             self.assertRaises(Danger, self.b.feed, self.g, diagnostic=True, pilot=True)
+
+    def test_feed_card_with_comment_permalinks(self):
+        html = """<div role="feed"><div><h3><a href="/groups/123/user/42">Driver</a></h3>
+        <a href="/groups/example" aria-label="4 days">4d</a>
+        <div data-ad-preview="message">Seeking freight</div><button>156 comments</button>
+        <div role="article"><strong><a>Other person</a></strong>
+        <a href="/groups/example/posts/83/?comment_id=55">2m</a>
+        <div data-ad-preview="message">Comment, not a post</div></div></div></div>"""
+        self.b.go = lambda url: self.page.set_content(html)
+        rows = self.b.feed(self.g, diagnostic=True, pilot=True)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["text"], "Seeking freight")
+        self.assertEqual(rows[0]["author_name"], "Driver")
+        self.assertEqual(rows[0]["url"], self.g["url"] + "/posts/83")
+        self.assertGreater(time.time() - rows[0]["posted_at"], 3 * 86400)
+        self.assertEqual(rows[0]["comments"], 156)
+        html = html.replace('<div data-ad-preview="message">Seeking freight</div>', '')
+        self.assertRaises(Layout, self.b.feed, self.g, diagnostic=True, pilot=True)
 
     def test_relative_post_times(self):
         from browser import post_time

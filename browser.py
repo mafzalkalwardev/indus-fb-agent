@@ -120,25 +120,75 @@ def post_time(link, now):
     return None
 
 
-def extract(a, allow_partial=False):
-    link = a.locator('a[href*="/posts/"],a[href*="/permalink/"]').first
-    url = canonical(link.get_attribute("href", timeout=1000), True)
+def pilot_source(card, group):
+    """Resolve one parent post per feed card. Comment links supply only a parent ID."""
+    links = card.locator('a[href*="/posts/"],a[href*="/permalink/"]')
+    targets = {}
+    for link in links.all()[:10]:
+        href = link.get_attribute("href", timeout=1200)
+        if not href:
+            continue
+        try:
+            url = canonical(href, True)
+        except Layout:
+            continue
+        if url.startswith(group + "/posts/"):
+            targets.setdefault(url, None)
+            if "comment_id=" not in href and targets[url] is None:
+                targets[url] = link
+    if len(targets) > 1:
+        raise Layout("multiple post links in one card")
+    path = urlsplit(group).path
+    stamp = card.locator(
+        f'a[href="{path}"],a[href="{path}/"],a[href="{group}"],a[href="{group}/"]'
+    ).first
+    if not targets and stamp.count() and stamp.is_visible():
+        stamp.hover(timeout=1500)
+        href = stamp.get_attribute("href", timeout=1500)
+        if href:
+            url = canonical(href, True)
+            if url.startswith(group + "/posts/"):
+                return url, stamp
+    if not targets:
+        raise Layout("no group post links")
+    url, primary = next(iter(targets.items()))
+    if primary is None and not stamp.count():
+        raise Layout("comment without post header")
+    return url, primary if primary is not None else stamp
+
+
+def extract(a, allow_partial=False, source=None):
+    if source is None:
+        link = a.locator('a[href*="/posts/"],a[href*="/permalink/"]').first
+        url = canonical(link.get_attribute("href", timeout=1000), True)
+    else:
+        url, link = source
     ts = post_time(link, time.time())
     if ts is None and not allow_partial:
         raise Layout("unsupported post time")
     author_link = a.locator(AUTHOR).first
-    if allow_partial and not author_link.count():
-        author_link = a.locator('h4 a, [role="heading"] a[href*="/user/"], [role="heading"] a[href*="profile.php"]').first
+    message = a.locator(TEXT)
+    if allow_partial:
+        # Exclude reply subtrees from both the author and body lookup.
+        outside_replies = a.locator(
+            ':not([role="article"][aria-label^="Comment" i] *,'
+            '[role="article"][aria-label^="Respuesta" i] *,'
+            '[role="article"][aria-label^="Reply" i] *,'
+            '[role="article"]:not(:has(h2,h3,h4,[role="heading"])):has(a[href*="comment_id="]) *)'
+        )
+        author_link = a.locator(
+            'h2 a,h3 a,h4 a,[role="heading"] a[href*="/user/"],[role="heading"] a[href*="profile.php"]'
+        ).and_(outside_replies).first
+        message = message.and_(outside_replies)
     if not author_link.count():
         raise Layout("missing author link")
     author = author_link.inner_text(timeout=1500).strip()
-    message = a.locator(TEXT)
     if message.count() != 1 or not message.is_visible():
         raise Layout("missing or ambiguous post text")
     text = message.inner_text(timeout=1500).strip()
     if not author or not text or re.search("anonymous|anónimo", author, re.I):
         raise Layout("missing author or post text")
-    if button(a, "^(See more|Ver más)$").count():
+    if button(message if allow_partial else a, "^(See more|Ver más)$").count():
         raise Layout("truncated post")
     body = a.inner_text().replace(text, "")
     comments = None
@@ -225,6 +275,12 @@ class Browser:
     def feed(self, g, diagnostic=False, *, pilot=False):
         self.go(canonical(g["url"]))
         articles = self.p.locator(ARTICLE).all()
+        if pilot and diagnostic:
+            cards = self.p.locator('[role="feed"] > div, [role="feed"] > article').filter(
+                has=self.p.locator('h2 a, h3 a, h4 a, [role="heading"] a, [data-ad-preview="message"], [data-ad-comet-preview="message"], [data-testid="post_message"]')
+            ).all()
+            if cards:
+                articles = cards
         if not articles:
             raise Layout("no articles")
         result = []
@@ -237,16 +293,21 @@ class Browser:
             if self.db.get("stop") or self.db.now() < self.db.get("pause", 0):
                 raise Danger("interrupted during feed read")
             try:
-                link = a.locator('a[href*="/posts/"],a[href*="/permalink/"]').first
-                if not link.count():
-                    continue
-                url = canonical(link.get_attribute("href", timeout=1500), True)
+                source = None
+                if pilot and diagnostic:
+                    source = pilot_source(a, g["url"])
+                    url = source[0]
+                else:
+                    link = a.locator('a[href*="/posts/"],a[href*="/permalink/"]').first
+                    if not link.count():
+                        continue
+                    url = canonical(link.get_attribute("href", timeout=1500), True)
                 if not url.startswith(g["url"] + "/posts/"):
                     continue
                 if not diagnostic and self.db.count("posts", "url=?", url):
                     continue
-                post = extract(a, allow_partial=pilot and diagnostic)
-                if post["url"] != url:
+                post = extract(a, allow_partial=pilot and diagnostic, source=source)
+                if post["url"] != url or (source and pilot_source(a, g["url"])[0] != url):
                     raise Layout("post changed during read")
                 result.append(post)
             except (Layout, FieldTimeout) as exc:
