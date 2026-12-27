@@ -199,6 +199,26 @@ class DOM(unittest.TestCase):
             self.b.submit(a, self.g, self.b.prepare(a, self.g, p)), "fixture"
         )
 
+    def test_pilot_missing_metadata(self):
+        template = Path("tests/fixtures/feed.html").read_text(encoding="utf8")
+        html = template.replace('<time datetime="2026-12-15T15:56:00Z">4m</time>', 'unknown').replace("2 comments", "")
+        self.b.go = lambda url: self.page.set_content(html)
+        row = self.b.feed(self.g, diagnostic=True, pilot=True)[0]
+        self.assertIsNone(row["posted_at"])
+        self.assertIsNone(row["comments"])
+        self.assertRaises(Layout, self.b.feed, self.g)
+        self.assertRaises(Layout, self.b.feed, self.g, diagnostic=True)
+        classification = dict(category="driver_needs_load", language="en",
+                              confidence=1, already_has_dispatcher_signals=False)
+        self.assertEqual(eligible(self.b.db, row, classification), "review")
+
+    def test_relative_post_times(self):
+        from browser import post_time
+        for label, age in [("2 hrs ago", 10800), ("hace 3 minutos", 240),
+                           ("1 d", 172800), ("just now", 60), ("5 mins", 360)]:
+            self.page.set_content(f'<a aria-label="{label}">Post</a>')
+            self.assertEqual(post_time(self.page.locator("a"), 200000), 200000 - age)
+
     def test_post(self):
         self.fixture("post")
         a = dict(type="post", final_text="Demo promo")

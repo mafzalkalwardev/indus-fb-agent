@@ -73,6 +73,8 @@ def eligible(db, p, c):
         or c["already_has_dispatcher_signals"]
     ):
         return "review"
+    if p.get("posted_at") is None or p.get("comments") is None:
+        return "review"
     if not 0 <= db.now() - p["posted_at"] < l["fresh_hours"] * 3600:
         return "stale"
     if p["comments"] >= l["max_comments"]:

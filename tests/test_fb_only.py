@@ -161,3 +161,49 @@ def test_repeat_schedule_and_stop(tmp_path, monkeypatch):
     assert now - start >= 600
     assert monitor.gid is None
     db.conn.close()
+
+
+def test_model_rejection_releases_reservation(monkeypatch):
+    from language import Model
+    from requests import HTTPError
+    from pilot import check_ai
+
+    db = Store()
+    for key, value in dict(LLM_KEY="fake", LLM_MODEL="openai/gpt-oss-20b",
+                           LLM_URL="https://api.groq.com/openai/v1/chat/completions").items():
+        monkeypatch.setenv(key, value)
+    k = "tokens" + db.local().strftime("%Y-%m")
+    db.set(k, 27)
+    post = MagicMock()
+    res = post.return_value
+    res.status_code = 404
+    res.raise_for_status.side_effect = HTTPError("not public", response=res)
+    monkeypatch.setattr("language.requests.post", post)
+    message, status = check_ai(db)
+    assert status == 409 and "404" in message and "not public" not in message
+    assert db.get(k) == 27 and db.get("llm_at") is None
+    res.raise_for_status.side_effect = None
+    res.status_code = 200
+    res.json.return_value = {"usage": {"total_tokens": 19},
+                             "choices": [{"message": {"content": '{"ok":true}'}}]}
+    assert check_ai(db)[1] == 200
+    assert post.call_args.kwargs["json"]["reasoning_effort"] == "low"
+    assert db.get(k) == 46 and db.get("llm_at") and not db.get("llm_error")
+    db.conn.close()
+
+
+def test_samples_never_enter_real_data(monkeypatch):
+    from pilot import sample_ai
+    db = Store()
+    monkeypatch.setattr("pilot.configured", lambda: True)
+    mock = MagicMock(side_effect=[
+        {"language": "en", "category": "driver_needs_load"},
+        {"language": "es", "category": "broker_posting_load"},
+    ])
+    monkeypatch.setattr("pilot.Model.classify", mock)
+    message, code = sample_ai(db)
+    assert code == 200 and "EN matched" in message and "ES mismatch" in message
+    assert mock.call_count == 2
+    assert not db.get("eval") and not db.get("doctor")
+    assert all(db.count(table) == 0 for table in ("leads", "posts", "outbox", "actions"))
+    db.conn.close()

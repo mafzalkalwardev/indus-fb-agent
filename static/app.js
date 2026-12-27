@@ -405,7 +405,7 @@ function home() {
               "</span></div>",
           )
           .join("") +
-        "</div>" + (!o.demo ? btn("testAI", "Test AI connection") : ""),
+        "</div>" + (!o.demo ? btn("testAI", "Test AI connection") + " " + btn("sampleAI", "Test EN + ES samples") : ""),
     ) +
     "</div>" +
     panel(
@@ -1003,6 +1003,13 @@ document.addEventListener("click", async (e) => {
       '<label><input type="checkbox" id="accessOk"> I have permission for ' +
       (ai ? "this access, storage and AI processing." : "this automated read-only check.") +
       '</label><br>' + btn(task, ai ? title : "Run read-only test", "", "primary"));
+  }
+  if (op === "sampleAI") {
+    if (!confirm("Classify two synthetic posts with the configured AI provider? Uses tokens, sends no Facebook data and saves no leads.")) return;
+    el.disabled = true;
+    await act(op);
+    el.disabled = false;
+    return;
   }
   if (["testAI", "facebookCheck", "scanNow", "startMonitor"].includes(op)) {
     if (op !== "testAI" && !$("#accessOk").checked) return alert("Confirm permission first.");

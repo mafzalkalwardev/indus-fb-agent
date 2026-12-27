@@ -68,7 +68,13 @@ Open Start-Dashboard.cmd and use state/dashboard.token to unlock the browser tab
 Keep the console open. Restart after editing .env. The address changes on restart.
 
 In Phase 0, Overview → Test AI connection uses a short JSON request with no group
-content. In Groups, register a group you already belong to, then select one option.
+content. Test EN + ES samples classifies two synthetic driver requests and records
+only the outcome. Neither test qualifies as a real-world accuracy evaluation.
+If you receive a 404 from Groq, verify account access and the endpoint. For
+JSON mode try LLM_MODEL=openai/gpt-oss-20b if available on your plan.
+Posts without reliable timestamps or comment counts cannot qualify for outreach.
+
+In Groups, register a group you already belong to, then select one option.
 Only access groups with the necessary platform and group permissions.
 
 - Test Facebook connection checks up to five posts without AI or storage of post content.

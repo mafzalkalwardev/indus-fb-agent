@@ -29,7 +29,7 @@ from operations import (
     save_config,
     transaction,
 )
-from pilot import Monitor, check_ai, facebook_check
+from pilot import Monitor, check_ai, facebook_check, sample_ai
 from store import Store
 
 
@@ -556,10 +556,10 @@ def make_app(path, token, demo=False):
             op = d["op"]
             if op == "stop":
                 monitor.cancel.set()
-            if op == "testAI" and demo:
+            if op in ("testAI", "sampleAI") and demo:
                 return jsonify(message="Unavailable in demo mode."), 400
-            if op == "testAI":
-                message, status = check_ai(g.db)
+            if op in ("testAI", "sampleAI"):
+                message, status = (check_ai if op == "testAI" else sample_ai)(g.db)
                 return jsonify(message=message), status
             if op in ("facebookCheck", "scanNow", "startMonitor"):
                 if demo or d.get("authorized") is not True or type(d.get("id")) is not int:

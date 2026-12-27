@@ -47,6 +47,8 @@ class Model:
                 {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
             ],
         }
+        if payload["model"].startswith("openai/gpt-oss-") and os.getenv("LLM_URL", "").startswith("https://api.groq.com/"):
+            payload["reasoning_effort"] = "low"
         reserve = len(json.dumps(payload).encode()) + 600
         from operations import transaction
 
@@ -62,6 +64,9 @@ class Model:
             timeout=25,
             allow_redirects=False,
         )
+        if res.status_code in (400, 401, 403, 404, 422, 429):
+            with transaction(db):
+                db.set(k, max(0, db.get(k) - reserve))
         res.raise_for_status()
         body = res.json()
         with transaction(db):

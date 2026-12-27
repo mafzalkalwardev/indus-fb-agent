@@ -88,52 +88,62 @@ def number(text, unit):
     )
 
 
-def extract(a):
+def post_time(link, now):
+    stamp = link.locator("time[datetime],[data-utime]").first
+    if stamp.count():
+        epoch = stamp.get_attribute("data-utime")
+        iso = stamp.get_attribute("datetime")
+        try:
+            if epoch and epoch.isdigit():
+                return int(epoch)
+            if iso:
+                dt = datetime.fromisoformat(iso)
+                if dt.tzinfo:
+                    return dt.timestamp()
+        except (ValueError, OverflowError):
+            pass
+    for value in (link.get_attribute("aria-label"), link.get_attribute("title"), link.inner_text()):
+        if not value:
+            continue
+        label = re.sub(r"[\u200b-\u200f\u202a-\u202e\u2066-\u2069]", "", value)
+        label = " ".join(label.split()).casefold().strip(" ·.")
+        if label in ("just now", "ahora", "ahora mismo", "hace un momento"):
+            return now - 60
+        match = re.fullmatch(
+            r"(?:hace\s+)?(\d{1,4})\s*(s|secs?|seconds?|segundos?|m|mins?|minutes?|minutos?|h|hrs?|hours?|horas?|d|days?|días?|w|weeks?|semanas?)(?:\s+ago)?",
+            label)
+        if match:
+            unit = match[2]
+            seconds = (604800 if unit.startswith(("w", "semana")) else
+                       {"s": 1, "m": 60, "h": 3600, "d": 86400}[unit[0]])
+            return now - (int(match[1]) + 1) * seconds
+    return None
+
+
+def extract(a, allow_partial=False):
     link = a.locator('a[href*="/posts/"],a[href*="/permalink/"]').first
     url = canonical(link.get_attribute("href", timeout=1000), True)
-    stamp = a.locator("time[datetime],[data-utime],abbr[title]").first
-    if stamp.count():
-        iso = stamp.get_attribute("datetime")
-        epoch = stamp.get_attribute("data-utime")
-        if epoch:
-            ts = int(epoch)
-        elif iso:
-            dt = datetime.fromisoformat(iso)
-            if not dt.tzinfo:
-                raise Layout("timezone")
-            ts = dt.timestamp()
-        else:
-            raise Layout("missing post time")
-    else:
-        label = link.get_attribute("aria-label") or link.inner_text()
-        m = re.fullmatch(
-            r"(\d+)\s*(m|min|minutes?|minutos?|h|hours?|horas?)", label.strip(), re.I
-        )
-        if not m:
-            raise Layout("unsupported post time")
-        ts = time.time() - (int(m[1]) + 1) * (
-            3600 if m[2].lower().startswith("h") else 60
-        )
+    ts = post_time(link, time.time())
+    if ts is None and not allow_partial:
+        raise Layout("unsupported post time")
     author = a.locator(AUTHOR).first.inner_text(timeout=1000).strip()
     text = unique(a.locator(TEXT)).inner_text().strip()
-    if (
-        not author
-        or not text
-        or not re.search(
-            r"\b(?:\d+[.,]?\d*\s*[km]?\s+)(?:comments?|comentarios?)\b",
-            a.inner_text(),
-            re.I,
-        )
-        or button(a, "^(See more|Ver más)$").count()
-        or re.search("anonymous|anónimo", author, re.I)
-    ):
-        raise Layout("missing author, full text or comment count")
+    if not author or not text or re.search("anonymous|anónimo", author, re.I):
+        raise Layout("missing author or post text")
+    if button(a, "^(See more|Ver más)$").count():
+        raise Layout("truncated post")
+    body = a.inner_text().replace(text, "")
+    comments = None
+    if re.search(r"\b\d+[.,]?\d*\s*[km]?\s+(?:comments?|comentarios?)\b", body, re.I):
+        comments = number(body, "comments?|comentarios?")
+    if comments is None and not allow_partial:
+        raise Layout("missing comment count")
     return dict(
         url=url,
         author_name=author,
         text=text,
         posted_at=ts,
-        comments=number(a.inner_text(), "comments?|comentarios?"),
+        comments=comments,
     )
 
 
@@ -204,7 +214,7 @@ class Browser:
             rules=text[:12000],
         )
 
-    def feed(self, g, diagnostic=False):
+    def feed(self, g, diagnostic=False, *, pilot=False):
         self.go(canonical(g["url"]))
         articles = self.p.locator(ARTICLE).all()
         if not articles:
@@ -224,7 +234,7 @@ class Browser:
             if not diagnostic and self.db.count("posts", "url=?", url):
                 continue
             try:
-                result.append(extract(a))
+                result.append(extract(a, allow_partial=pilot and diagnostic))
             except Layout as exc:
                 if not diagnostic:
                     raise

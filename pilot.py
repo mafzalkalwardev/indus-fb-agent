@@ -17,7 +17,9 @@ def configured():
 
 def provider_error(db, exc):
     status = getattr(getattr(exc, "response", None), "status_code", None)
-    if status:
+    if status == 404:
+        reason = "HTTP 404. Check the model ID, account access and chat endpoint."
+    elif status:
         reason = f"AI provider returned HTTP {status}. Check model, key and quota."
     elif isinstance(exc, RequestException):
         reason = "Could not reach the AI provider. Check connectivity."
@@ -42,6 +44,27 @@ def check_ai(db):
     db.set("llm_at", db.now())
     db.set("llm_error", None)
     return "AI connection verified. No Facebook data sent.", 200
+
+
+def sample_ai(db):
+    """Two synthetic classification checks, without ingesting data or advancing a gate."""
+    if not configured():
+        return "Configure the model and restart first.", 409
+    model = Model(db)
+    results = []
+    for lang, text in (
+        ("en", "I am a truck driver in Dallas. I need a load for my flatbed today."),
+        ("es", "Soy camionero en Miami y necesito una carga para mi camión hoy."),
+    ):
+        try:
+            result = model.classify(text)
+        except Exception as exc:
+            return provider_error(db, exc)
+        matched = result["language"] == lang and result["category"] == "driver_needs_load"
+        results.append(f"{lang.upper()} {'matched' if matched else 'mismatch'}")
+    summary = "Synthetic driver requests: " + ", ".join(results)
+    db.log(summary, None, "ai_sample", "checked")
+    return summary, 200
 
 
 def ready(db, gid, scheduled=False):
@@ -74,14 +97,14 @@ def facebook_check(db, gid, scan=False, scheduled=False):
         db.log("Scheduled read" if scheduled else "Manual read", gid, "visit", "start")
         db.run("update groups set last_visit=? where id=?", db.now(), gid)
         try:
-            rows = browser.feed(group, diagnostic=True)
+            rows = browser.feed(group, diagnostic=True, pilot=True)
             if not browser.p.locator(
                 '[role="navigation"],[aria-label="Account"],[aria-label="Cuenta"]'
             ).count():
                 raise Layout("missing login indicator")
             if not rows or any(
                 row.get(field) in (None, "") for row in rows
-                for field in ("url", "author_name", "text", "posted_at", "comments")
+                for field in ("url", "author_name", "text")
             ):
                 raise Layout("incomplete")
         except Exception as exc:
@@ -100,9 +123,13 @@ def facebook_check(db, gid, scan=False, scheduled=False):
     if db.get("stop") or db.now() < db.get("pause", 0):
         return "Test interrupted.", 409
     db.set("feed_at", db.now())
-    db.set("feed_error", None)
+    partial = sum(row.get("posted_at") is None or row.get("comments") is None for row in rows)
+    warning = f"{partial} missing timestamps or comment counts. Excluded from qualification." if partial else None
+    db.set("feed_error", warning)
     unique = len({row["url"] for row in rows})
     message = f"Checked {len(rows)} posts ({unique} unique)."
+    if warning:
+        message += " " + warning
     if isinstance(skipped, int) and skipped:
         message += f" Skipped {skipped} incomplete posts."
     if scan:
