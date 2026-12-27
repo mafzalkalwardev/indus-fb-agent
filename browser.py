@@ -103,14 +103,14 @@ def extract(a):
                 raise Layout("timezone")
             ts = dt.timestamp()
         else:
-            raise Layout("time")
+            raise Layout("missing post time")
     else:
         label = link.get_attribute("aria-label") or link.inner_text()
         m = re.fullmatch(
             r"(\d+)\s*(m|min|minutes?|minutos?|h|hours?|horas?)", label.strip(), re.I
         )
         if not m:
-            raise Layout("time")
+            raise Layout("unsupported post time")
         ts = time.time() - (int(m[1]) + 1) * (
             3600 if m[2].lower().startswith("h") else 60
         )
@@ -127,7 +127,7 @@ def extract(a):
         or button(a, "^(See more|Ver más)$").count()
         or re.search("anonymous|anónimo", author, re.I)
     ):
-        raise Layout("incomplete")
+        raise Layout("missing author, full text or comment count")
     return dict(
         url=url,
         author_name=author,
@@ -161,7 +161,7 @@ class Browser:
             url
         ).path.rstrip("/"):
             raise Danger("unexpected destination")
-        self.db.set("facebook_at", self.db.now())
+        self.db.set("navigation_at", self.db.now())
         self.db.log("page " + url, None, "navigation", "ok")
 
     def search(self, query):
@@ -210,7 +210,11 @@ class Browser:
         if not articles:
             raise Layout("no articles")
         result = []
+        self.skipped = 0
+        last_error = None
         for a in articles:
+            if diagnostic and len(result) + self.skipped >= min(5, self.db.l["max_posts_per_visit"]):
+                break
             link = a.locator('a[href*="/posts/"],a[href*="/permalink/"]').first
             if not link.count():
                 continue
@@ -219,11 +223,18 @@ class Browser:
                 continue
             if not diagnostic and self.db.count("posts", "url=?", url):
                 continue
-            result.append(extract(a))
+            try:
+                result.append(extract(a))
+            except Layout as exc:
+                if not diagnostic:
+                    raise
+                self.skipped += 1
+                last_error = exc
+                continue
             if len(result) >= (5 if diagnostic else self.db.l["max_posts_per_visit"]):
                 break
         if diagnostic and not result:
-            raise Layout("selectors look broken")
+            raise last_error or Layout("no group post links")
         if not result and not any(
             a.locator('a[href*="/posts/"],a[href*="/permalink/"]').count()
             for a in articles

@@ -29,6 +29,7 @@ from operations import (
     save_config,
     transaction,
 )
+from pilot import Monitor, check_ai, facebook_check
 from store import Store
 
 
@@ -472,6 +473,8 @@ def make_app(path, token, demo=False):
             db.l = read_config(db, "limits")
         return db
 
+    monitor = Monitor(connect)
+
     @app.before_request
     def auth():
         if request.host.split(":")[0] != "127.0.0.1":
@@ -512,7 +515,19 @@ def make_app(path, token, demo=False):
     @app.get("/api/<page>")
     def data(page):
         db = g.db
-        return jsonify(csrf=csrf, overview=overview(db), data=fetch(db, page))
+        info = overview(db)
+        info["monitor"] = monitor.state
+        if monitor.state:
+            info["next"] = None
+        info["monitorGroup"] = monitor.gid
+        info["issues"] = {"Facebook": db.get("feed_error"), "LLM": db.get("llm_error"),
+                          "Backup": db.get("backup_error")}
+        if not demo and not info["phase"]:
+            info["health"]["Facebook"] = db.get("feed_at")
+            if not db.get("feed_at") and db.count("events", "action='stop' and message like 'Facebook check failed%'"):
+                info["issues"]["Facebook"] = db.get("feed_error") or "Previous feed check failed"
+            info["health"].pop("Telegram", None)
+        return jsonify(csrf=csrf, overview=info, data=fetch(db, page))
 
     @app.get("/shot/<name>")
     def image(name):
@@ -538,6 +553,24 @@ def make_app(path, token, demo=False):
     def action():
         try:
             d = request.get_json()
+            op = d["op"]
+            if op == "stop":
+                monitor.cancel.set()
+            if op == "testAI" and demo:
+                return jsonify(message="Unavailable in demo mode."), 400
+            if op == "testAI":
+                message, status = check_ai(g.db)
+                return jsonify(message=message), status
+            if op in ("facebookCheck", "scanNow", "startMonitor"):
+                if demo or d.get("authorized") is not True or type(d.get("id")) is not int:
+                    return jsonify(message="Confirm access to the selected group."), 400
+                if op != "facebookCheck" and d.get("share") is not True:
+                    return jsonify(message="Confirm permission for AI processing."), 400
+                if op == "startMonitor":
+                    message, status = monitor.start(g.db, d["id"])
+                else:
+                    message, status = facebook_check(g.db, d["id"], scan=op=="scanNow")
+                return jsonify(message=message), status
             if d["op"] == "evaluate":
                 with transaction(g.db):
                     if (

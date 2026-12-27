@@ -63,7 +63,7 @@ class Agent:
             )
         return g
 
-    def ingest(self, g, p):
+    def ingest(self, g, p, *, local_only=False):
         db = self.db
         if db.count("posts", "url=?", p["url"]):
             return
@@ -95,10 +95,11 @@ class Agent:
                     c["destination"],
                     db.now(),
                 ).lastrowid
-                db.alert(
-                    f"Lead {lid} • {g['name']} • {p['author_name']} • {c['language']} {c['confidence']}\n{p['url']}\n{p['text'][:550]}\n{c['category']} • {c['reason'][:160]}"
-                )
-            elif why == "review":
+                if not local_only:
+                    db.alert(
+                        f"Lead {lid} • {g['name']} • {p['author_name']} • {c['language']} {c['confidence']}\n{p['url']}\n{p['text'][:550]}\n{c['category']} • {c['reason'][:160]}"
+                    )
+            elif why == "review" and not local_only:
                 db.alert(f"Review only • {p['url']}\n{p['text'][:400]}")
             db.run("commit")
         except Exception:

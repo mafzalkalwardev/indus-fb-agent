@@ -60,6 +60,7 @@ class Model:
             headers={"Authorization": "Bearer " + os.environ["LLM_KEY"]},
             json=payload,
             timeout=25,
+            allow_redirects=False,
         )
         res.raise_for_status()
         body = res.json()
@@ -67,8 +68,10 @@ class Model:
             tokens = body.get("usage", {}).get("total_tokens", reserve)
             db.set(k, db.get(k) - reserve + tokens)
             db.log(str(tokens), None, "tokens", "used")
+        result = json.loads(body["choices"][0]["message"]["content"])
         db.set("llm_at", db.now())
-        return json.loads(body["choices"][0]["message"]["content"])
+        db.set("llm_error", None)
+        return result
 
     def classify(self, text):
         for attempt in range(2):

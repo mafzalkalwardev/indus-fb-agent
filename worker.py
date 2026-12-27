@@ -254,6 +254,7 @@ class Worker:
                 return
             a.ingest(g, p)
         db.run("update groups set last_visit=? where id=?", n, gid)
+        db.set("facebook_at", db.now())
         db.log("feed", gid, "visit", "ok")
         if not db.count(
             "groups", "status='joined' and last_visit<=?", db.get("cycle", 0)

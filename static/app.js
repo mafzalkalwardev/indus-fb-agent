@@ -284,6 +284,7 @@ async function act(op, values = {}) {
     const x = await r.json();
     if (!r.ok) {
       alert(x.message);
+      if (!dirty) await refresh(true);
       return;
     }
     $("dialog").close();
@@ -319,11 +320,11 @@ function home() {
   const l = o.limits;
   return (
     '<section class="hero ' +
-    (o.state === "RUNNING" ? "" : "off") +
+    (o.state === "RUNNING" || (o.monitor && !o.reason && o.state !== "PAUSED") ? "" : "off") +
     '">' +
     art +
     '<small>AGENT STATUS</small><h1><i class="dot"></i>' +
-    o.state +
+    (o.monitor && !o.reason && o.state !== "PAUSED" ? "MONITORING" : o.state) +
     " " +
     pill("Phase " + o.phase) +
     '</h1><div class="line"><span>' +
@@ -337,6 +338,7 @@ function home() {
     "</span><span>Next visit &nbsp; " +
     fmt(o.next) +
     '</span></div><div class="tools">' +
+    (o.monitor ? "<span>" + esc(o.monitor) + " · Group #" + Number(o.monitorGroup) + "</span>" : "") +
     btn("stop", "■ &nbsp; Stop", "", "danger") +
     sel("duration", ["1 hour", "4 hours", "Until tomorrow"]) +
     btn("pause", "Ⅱ &nbsp; Pause") +
@@ -392,10 +394,10 @@ function home() {
           .map(
             ([k, v]) =>
               '<div class="between"><span>' +
-              (v ? '<i class="dot"></i>' : "○ ") +
+              (v && !o.issues?.[k] ? '<i class="dot"></i>' : "○ ") +
               k +
               "</span><span>" +
-              (k === "Disk"
+              (o.issues?.[k] ? esc(o.issues[k]) : k === "Disk"
                 ? esc(v)
                 : v
                   ? "Last OK · " + fmt(v)
@@ -403,7 +405,7 @@ function home() {
               "</span></div>",
           )
           .join("") +
-        "</div>",
+        "</div>" + (!o.demo ? btn("testAI", "Test AI connection") : ""),
     ) +
     "</div>" +
     panel(
@@ -619,6 +621,11 @@ function groups() {
   return (
     '<div class="tools">' +
     btn("tab", "My groups", "", !disc ? "primary" : "") +
+    (!o.demo && o.phase === 0 && rows.some(r => r.status === "joined")
+      ? btn("chooseFacebook", "Test Facebook connection") +
+        btn("chooseScan", "Scan now", "", "primary") +
+        (o.monitor ? btn("stop", "Stop monitoring", "", "danger") : btn("chooseMonitor", "Start monitoring"))
+      : "") +
     (o.phase >= 3
       ? btn("tab", "Discovery", "discover", disc ? "primary" : "")
       : "") +
@@ -977,6 +984,37 @@ document.addEventListener("click", async (e) => {
     return act(op, {
       value: ["1", "4", "tomorrow"][$("#duration").selectedIndex],
     });
+  if (["chooseFacebook", "chooseScan", "chooseMonitor"].includes(op)) {
+    const [task, title] = {
+      chooseFacebook: ["facebookCheck", "Test Facebook connection"],
+      chooseScan: ["scanNow", "Scan now"],
+      chooseMonitor: ["startMonitor", "Start monitoring"],
+    }[op];
+    const ai = task !== "facebookCheck";
+    return modal(title,
+      '<label>Registered group<select id="checkGroup">' +
+      d.filter(r => r.status === "joined").map(r =>
+        '<option value="' + Number(r.id) + '">' + esc(r.name) + '</option>').join("") +
+      '</select></label><p>' +
+      (task === "startMonitor" ? "Repeat during active hours while this dashboard server runs. Stop from Overview. " : "One visit. ") +
+      "Up to five posts per visit. No replies or Telegram messages.</p>" +
+      (ai ? "<p>New post text goes to your AI provider and may consume tokens. Posts and leads are saved locally.</p>" :
+        "<p>No AI requests. Only the group URL and counts are logged locally.</p>") +
+      '<label><input type="checkbox" id="accessOk"> I have permission for ' +
+      (ai ? "this access, storage and AI processing." : "this automated read-only check.") +
+      '</label><br>' + btn(task, ai ? title : "Run read-only test", "", "primary"));
+  }
+  if (["testAI", "facebookCheck", "scanNow", "startMonitor"].includes(op)) {
+    if (op !== "testAI" && !$("#accessOk").checked) return alert("Confirm permission first.");
+    const label = el.textContent;
+    el.disabled = true;
+    el.textContent = "Working…";
+    await act(op, op === "testAI" ? {} : {id: Number($("#checkGroup").value),
+      authorized: true, share: op !== "facebookCheck"});
+    el.disabled = false;
+    el.textContent = label;
+    return;
+  }
   if (op === "resume" && o.state === "HARD-STOPPED")
     return modal(
       "Confirm account health",

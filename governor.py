@@ -97,9 +97,13 @@ def blocked(db, kind, g=None, p=None, c=None):
         return "unsafe configuration"
     if db.get("stop") or n < db.get("pause", 0):
         return "paused"
-    if not l["start"] <= db.local().hour < l["end"]:
+    local_read = kind in ("facebook_check", "facebook_monitor")
+    manual_check = kind == "facebook_check"
+    if local_read and db.get("phase", 0) != 0:
+        return "phase"
+    if not manual_check and not l["start"] <= db.local().hour < l["end"]:
         return "inactive"
-    diagnostic = kind == "diagnostic"
+    diagnostic = kind == "diagnostic" or local_read
     if diagnostic:
         kind = "visit"
     if (

@@ -60,6 +60,33 @@ The walkthrough uses a sequence of Chrome captures. It filters Spanish leads, sa
 
 ![Dispatch workflow](docs/media/workflow.png)
 
+## Facebook-only local pilot
+
+From an updated checkout on Windows, run setup.cmd once. Set LLM_URL (HTTPS),
+LLM_MODEL and LLM_KEY locally in .env, then use indus login for manual sign-in.
+Open Start-Dashboard.cmd and use state/dashboard.token to unlock the browser tab.
+Keep the console open. Restart after editing .env. The address changes on restart.
+
+In Phase 0, Overview → Test AI connection uses a short JSON request with no group
+content. In Groups, register a group you already belong to, then select one option.
+Only access groups with the necessary platform and group permissions.
+
+- Test Facebook connection checks up to five posts without AI or storage of post content.
+- Scan now sends new post text to the configured provider and stores classified posts and leads locally.
+- Start monitoring repeats read-only scans for one chosen group during active hours.
+  The visit cap, minimum interval, exclusions and stop controls apply. Only enable
+  processing when authorized to share this data with the provider. Provider usage may be billed.
+
+Manual checks and single scans work outside scheduled hours. Use Stop to end monitoring.
+Resume clears a stop after review. Start monitoring again explicitly after a stop or server restart.
+Closing just the browser tab does not stop the server. Check Activity for results and Leads for matches.
+No Telegram, Sheets, replies, promotional posts or joins run in this mode.
+The full rollout and its approval criteria below remain separate.
+
+The launcher backs up SQLite locally on startup and checks for a new day every five minutes.
+It retains 14 daily snapshots under state/backups. Protect these like the original database.
+The snapshots exclude provider keys, company configuration and the Chrome session.
+
 ## How to run
 
 Extract the release ZIP, run **setup.cmd**, then open Command Prompt in that folder. Run **indus dashboard --demo** and paste the contents of **state/demo.token** into the local unlock screen. Stop the demo with Ctrl+C before launching another mode.
