@@ -85,6 +85,16 @@ def test_scan_and_health(tmp_path, monkeypatch):
     assert db.count("leads") == old+1 and db.count("outbox") == 0
     assert classify.call_count == 1 and db.get("feed_at")
     assert not db.get("phase") and not db.get("channel_ok")
+    row = browser.feed.return_value[0]
+    browser.feed.return_value = [dict(row, url=row["url"] + suffix) for suffix in ("1", "2")]
+    classify.side_effect = [classify.return_value, ConnectionError("private")]
+    db.run("update groups set last_visit=0")
+    msg, status = facebook_check(db, 1, scan=True)
+    assert status == 409 and "Partial scan. 1 new" in msg and "private" not in msg
+    db.run("update groups set last_visit=0")
+    classify.side_effect = None
+    assert facebook_check(db, 1, scan=True)[1] == 200
+    assert classify.call_count == 4 and db.count("leads") == old + 3
     monitor = Monitor(lambda: Store(path))
     db.set("stop","manual")
     assert monitor.start(db,1)[1] == 409
@@ -106,6 +116,8 @@ def test_local_buttons(tmp_path):
     db = Store(path)
     db.set("phase", 0)
     db.set("demo", False)
+    db.run("insert into posts(group_id,text,seen_at,decision) values(1,?,?,?)",
+           "<b>fixture only</b>", db.now(), "review")
     db.conn.close()
     server = make_server("127.0.0.1",0,make_app(path,"fake"),threaded=True)
     threading.Thread(target=server.serve_forever,daemon=True).start()
@@ -125,6 +137,10 @@ def test_local_buttons(tmp_path):
                 page.locator(f'[data-act="{action}"]').wait_for()
                 assert not page.is_checked("#accessOk")
                 page.keyboard.press("Escape")
+            page.click('nav [data-id="Leads"]')
+            page.click('[data-id="Review"]')
+            page.get_by_text("<b>fixture only</b>", exact=True).wait_for()
+            assert not page.locator('#body [data-act="approve"]').count()
             browser.close()
     finally:
         server.shutdown()
@@ -207,3 +223,86 @@ def test_samples_never_enter_real_data(monkeypatch):
     assert not db.get("eval") and not db.get("doctor")
     assert all(db.count(table) == 0 for table in ("leads", "posts", "outbox", "actions"))
     db.conn.close()
+
+
+def test_daily_retention(tmp_path, monkeypatch):
+    import os
+    import dashboard_local
+
+    path = tmp_path / "db.sqlite"
+    db = Store(path)
+    shots = tmp_path / "shots"
+    shots.mkdir()
+    monkeypatch.setattr(dashboard_local, "backup", lambda db: None)
+    for age in [91, 1]:
+        ts = db.now() - age * 86400
+        db.run("insert into posts(text,seen_at) values(?,?)", "fixture", ts)
+        shot = shots / f"{age}.png"
+        shot.touch()
+        os.utime(shot, (ts, ts))
+    dashboard_local.daily(path)
+    assert db.get("cleanup_day") == db.local().date().isoformat()
+    assert db.count("posts", "text='fixture'") == 1
+    assert list(shots.iterdir()) == [shots / "1.png"]
+    monkeypatch.setattr(Store, "cleanup", lambda *args: pytest.fail("duplicate cleanup"))
+    dashboard_local.daily(path)
+    db.conn.close()
+
+
+def test_next_eligible(tmp_path):
+    from dashboard import monitor_due, overview
+    from datetime import timedelta
+
+    db = Store(tmp_path / "clock.sqlite")
+    evening = db.local().replace(hour=db.l["end"] - 1, minute=59, second=0, microsecond=0)
+    db.now = lambda: evening.timestamp()
+    group = dict(status="joined", last_visit=db.now())
+    info = overview(db)
+    tomorrow = (evening + timedelta(days=1)).replace(hour=db.l["start"], minute=0)
+    assert monitor_due(db, info, group) == tomorrow.timestamp()
+    group["last_visit"] = 0
+    assert monitor_due(db, info, group) == db.now()
+    info["usage"]["visit"] = [1, 1]
+    assert monitor_due(db, info, group) == tomorrow.timestamp()
+    info["reason"] = "manual"
+    assert monitor_due(db, info, group) is None
+    db.conn.close()
+
+
+def test_single_dashboard(tmp_path, monkeypatch):
+    import dashboard_local as local
+    from flask import Flask
+
+    monkeypatch.setattr(local, "__file__", str(tmp_path / "launcher.py"))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(local, "daily", lambda path: None)
+    app = Flask(__name__)
+    app.add_url_rule("/", "home", lambda: "ready")
+    monkeypatch.setattr(local, "make_app", lambda *args: app)
+    monkeypatch.setattr(local.sys, "argv", ["launcher", "--test"])
+    record = tmp_path / "state" / "dashboard.port"
+    record.parent.mkdir()
+    record.write_text("stale")
+    original = local.existing
+    visits = []
+
+    def observe(file):
+        url = original(file)
+        visits.append(url)
+        return url
+
+    monkeypatch.setattr(local, "existing", observe)
+    serve = local.serve
+
+    def launch(path, record):
+        monkeypatch.setattr(local, "print", check_once, raising=False)
+        serve(path, record)
+
+    def check_once(*args):
+        if "verified" in args[0]:
+            local.main()
+
+    monkeypatch.setattr(local, "serve", launch)
+    local.main()
+    assert len(visits) == 1 and visits[0].startswith("http://127.0.0.1:")
+    assert not record.exists()

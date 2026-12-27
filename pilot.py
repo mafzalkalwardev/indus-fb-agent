@@ -142,7 +142,11 @@ def facebook_check(db, gid, scan=False, scheduled=False):
             try:
                 decision = agent.ingest(group, row, local_only=True)
             except (ValueError, KeyError, TypeError, RequestException) as exc:
-                return provider_error(db, exc)
+                reason, status = provider_error(db, exc)
+                summary = (f"{message} Partial scan. {new} new, {leads} qualified. "
+                           f"{reason} Retry at the next eligible visit.")
+                db.log(summary, gid, "facebook_scan", "partial", "error")
+                return summary, status
             new += decision is not None
             leads += decision == "qualified"
         message += f" {new} new, {leads} qualified."

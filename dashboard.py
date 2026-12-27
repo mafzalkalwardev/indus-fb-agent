@@ -7,7 +7,7 @@ import secrets
 import shutil
 import tempfile
 import threading
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import yaml
@@ -269,10 +269,35 @@ def overview(db):
     )
 
 
+def monitor_due(db, info, group):
+    if info["reason"] or group.get("status") != "joined":
+        return None
+    limits = db.l
+    due = max(info["now"], info["pause"],
+              (group.get("last_visit") or 0) + limits["refresh_minutes"] * 60)
+    local = datetime.fromtimestamp(due, db.zone)
+    used, cap = info["usage"]["visit"]
+    if used >= cap and local.date() == db.local().date():
+        local = (local + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    if local.hour >= limits["end"]:
+        local = (local + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    if local.hour < limits["start"]:
+        local = local.replace(hour=limits["start"], minute=0, second=0, microsecond=0)
+    return local.timestamp()
+
+
 def fetch(db, page):
     if page == "overview":
         return db.all(
             "select action,outcome,ts,group_id,message from events order by ts desc limit 5"
+        )
+    if page == "review":
+        return db.all(
+            """select p.seen_at,p.text,p.language,g.name from posts p
+               join groups g on g.id=p.group_id
+               where p.decision='review' and p.text!=''
+               and not exists(select 1 from leads l where l.post_id=p.id)
+               order by p.seen_at desc,p.id desc limit 100"""
         )
     if page == "leads":
         rows = db.all(
@@ -516,12 +541,21 @@ def make_app(path, token, demo=False):
     def data(page):
         db = g.db
         info = overview(db)
-        info["monitor"] = monitor.state
-        if monitor.state:
-            info["next"] = None
-        info["monitorGroup"] = monitor.gid
+        gid = monitor.gid
+        info["monitor"] = monitor.state if gid is not None else ""
+        info["monitorGroup"] = gid
+        if info["monitor"]:
+            group = db.one("select name,last_visit,status from groups where id=?", gid)
+            info["monitorName"] = group.get("name")
+            info["next"] = monitor_due(db, info, group)
+        elif not demo and not info["phase"] and not info["reason"] and info["pause"] <= info["now"]:
+            info["state"] = "READY" if db.get("login") else "LOGIN REQUIRED"
         info["issues"] = {"Facebook": db.get("feed_error"), "LLM": db.get("llm_error"),
                           "Backup": db.get("backup_error")}
+        if db.get("cleanup_error"):
+            info["issues"]["Backup"] = " ".join(filter(None, [
+                db.get("backup_error"), db.get("cleanup_error")
+            ]))
         if not demo and not info["phase"]:
             info["health"]["Facebook"] = db.get("feed_at")
             if not db.get("feed_at") and db.count("events", "action='stop' and message like 'Facebook check failed%'"):

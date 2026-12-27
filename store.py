@@ -105,7 +105,7 @@ class Store:
         self.log(reason, None, "stop", "blocked", "critical")
         self.alert("STOPPED • " + reason + " — inspect before resume")
 
-    def cleanup(self):
+    def cleanup(self, shots=Path('state/shots')):
         n = self.now()
         self.run(
             "update actions set status='expired' where status in ('approved','pending') and expires<=?",
@@ -120,7 +120,7 @@ class Store:
         self.run("delete from outbox where created<?", n - 90 * 86400)
         if self.path == ":memory:" or self.get("demo"):
             return
-        for p in Path("state/shots").glob("*.png"):
+        for p in shots.glob("*.png"):
             if p.stat().st_mtime < n - 30 * 86400:
                 p.unlink()
 

@@ -335,10 +335,11 @@ function home() {
     (o.active ? "Active hours" : "Outside hours") +
     "</span><span>Last cycle &nbsp; " +
     fmt(o.cycle) +
-    "</span><span>Next visit &nbsp; " +
+    "</span><span>Next eligible visit &nbsp; " +
     fmt(o.next) +
     '</span></div><div class="tools">' +
-    (o.monitor ? "<span>" + esc(o.monitor) + " · Group #" + Number(o.monitorGroup) + "</span>" : "") +
+    (o.monitor ? "<span>" + esc(o.monitor) + " / " + esc(o.monitorName || "#" + o.monitorGroup) + "</span>" :
+      o.state === "READY" ? "<span>Idle. Start monitoring in Groups.</span>" : "") +
     btn("stop", "■ &nbsp; Stop", "", "danger") +
     sel("duration", ["1 hour", "4 hours", "Until tomorrow"]) +
     btn("pause", "Ⅱ &nbsp; Pause") +
@@ -620,6 +621,9 @@ function groups() {
       : btn("groupDetail", "Manage", r.id);
   return (
     '<div class="tools">' +
+    (o.monitor ? "<span>" + esc(o.monitorName) + " / " +
+      esc(o.reason || o.state === "PAUSED" ? o.state : o.monitor) +
+      " / Next eligible visit " + fmt(o.next) + "</span>" : "") +
     btn("tab", "My groups", "", !disc ? "primary" : "") +
     (!o.demo && o.phase === 0 && rows.some(r => r.status === "joined")
       ? btn("chooseFacebook", "Test Facebook connection") +
@@ -876,6 +880,14 @@ function render() {
   switch (page) {
     case "Overview":
       return home();
+    case "Review":
+      return panel(
+        "Review only (latest 100)",
+        "<p>These posts need manual review. No replies or approvals are available here.</p>" +
+          table("Seen|Group|Language|Post", d.map(r =>
+            row([fmt(r.seen_at), esc(r.name), esc(r.language), esc(r.text)]))),
+        btn("page", "Back to leads", "Leads"),
+      );
     case "Leads":
       return panel(
         "Lead register · " + d.length,
@@ -889,7 +901,7 @@ function render() {
               "No leads yet",
               "Phase " + o.phase + " · " + o.total + " posts seen",
             ),
-        btn("export", "Export CSV"),
+        btn("page", "Review only", "Review") + btn("export", "Export CSV"),
       );
     case "Approvals":
       return approvals();
