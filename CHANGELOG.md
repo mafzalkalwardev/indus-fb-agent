@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Recognize zero comments with clear English or Spanish controls. Treat uncertain counts as unknown.
+- Share feed parsing across scans and worker scrolls. Log skipped cards, keep incomplete metadata out of qualification and stop on unreadable feeds.
+- Exclude marked user content from warning phrases while preserving stops for system notices and account challenges.
+- Keep classifications with invalid availability dates by clearing the date. Re-run bilingual evaluation for the new prompt.
+- Recover stale dashboard evaluation state without interrupting active evaluations or clearing a stop.
+
 ## 0.1.0
 
 - First packaged private Windows pilot with an eight-view local dashboard.

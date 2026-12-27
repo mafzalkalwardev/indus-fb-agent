@@ -306,3 +306,42 @@ def test_single_dashboard(tmp_path, monkeypatch):
     local.main()
     assert len(visits) == 1 and visits[0].startswith("http://127.0.0.1:")
     assert not record.exists()
+
+
+def test_recover_interrupted_evaluation(tmp_path, monkeypatch):
+    import dashboard_local as local
+    from operations import lock
+
+    path = tmp_path / "db.sqlite"
+    db = Store(path)
+    db.set("evaluating", True)
+    db.set("stop", "manual")
+    monkeypatch.setattr(local.sys, "argv", ["launcher", "--test"])
+    monkeypatch.setattr(local, "daily", lambda path: None)
+    with lock("evaluation"):
+        local.serve(path, tmp_path / "port")
+        assert db.get("evaluating") is True
+    local.serve(path, tmp_path / "port")
+    assert db.get("evaluating") is False
+    assert db.get("stop") == "manual"
+    db.conn.close()
+
+
+def test_dashboard_respects_evaluation_lock(tmp_path, monkeypatch):
+    from operations import lock
+    from unittest.mock import patch
+
+    path = tmp_path / "db.sqlite"
+    db = Store(path)
+    db.run("insert into labels(text,language,category) values('test','en','irrelevant')")
+    client = make_app(path, "test").test_client()
+    headers = {"Authorization": "Bearer test"}
+    url = "http://127.0.0.1"
+    headers["X-CSRF"] = client.get("/api/groups", headers=headers, base_url=url).json["csrf"]
+    with lock("evaluation"), patch("dashboard.threading.Thread.start") as start:
+        response = client.post("/action", headers=headers, base_url=url,
+                               json=dict(op="evaluate", checked=True))
+        assert response.status_code == 400
+        start.assert_not_called()
+    assert not db.get("evaluating")
+    db.conn.close()

@@ -7,6 +7,7 @@ import secrets
 import shutil
 import tempfile
 import threading
+from contextlib import ExitStack, closing
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -24,6 +25,7 @@ from operations import (
     checklist,
     evaluate,
     import_labels,
+    lock,
     missing,
     read_config,
     save_config,
@@ -498,6 +500,18 @@ def make_app(path, token, demo=False):
             db.l = read_config(db, "limits")
         return db
 
+    evaluation_lock = "demo-evaluation" if demo else "evaluation"
+    try:
+        with lock(evaluation_lock):
+            initial = connect()
+            with closing(initial.conn):
+                if initial.get("evaluating"):
+                    initial.set("evaluating", False)
+                    initial.set("progress", "Interrupted. Run the evaluation again.")
+    except RuntimeError as exc:
+        if str(exc) != evaluation_lock + " already in use":
+            raise
+
     monitor = Monitor(connect)
 
     @app.before_request
@@ -572,7 +586,11 @@ def make_app(path, token, demo=False):
             abort(404)
         return send_file(path.resolve(), mimetype="image/png")
 
-    def run_eval():
+    def run_eval(lease):
+        with lease:
+            evaluate_labels()
+
+    def evaluate_labels():
         db = connect()
         try:
             evaluate(db, FixtureModel() if demo else Model(db), not demo)
@@ -606,17 +624,28 @@ def make_app(path, token, demo=False):
                     message, status = facebook_check(g.db, d["id"], scan=op=="scanNow")
                 return jsonify(message=message), status
             if d["op"] == "evaluate":
-                with transaction(g.db):
-                    if (
-                        d.get("checked") is not True
-                        or g.db.get("evaluating")
-                        or not g.db.count("labels")
-                    ):
-                        raise ValueError()
-                    g.db.set("evaluating", True)
-                    g.db.set("report", None)
-                    g.db.set("progress", [0, g.db.count("labels")])
-                threading.Thread(target=run_eval, daemon=True).start()
+                # Acquire before publishing the flag. The worker releases it after cleanup.
+                lease = ExitStack()
+                try:
+                    lease.enter_context(lock(evaluation_lock))
+                    with transaction(g.db):
+                        if (
+                            d.get("checked") is not True
+                            or g.db.get("evaluating")
+                            or not g.db.count("labels")
+                        ):
+                            raise ValueError()
+                        g.db.set("evaluating", True)
+                        g.db.set("report", None)
+                        g.db.set("progress", [0, g.db.count("labels")])
+                    try:
+                        threading.Thread(target=run_eval, args=(lease,), daemon=True).start()
+                    except Exception:
+                        g.db.set("evaluating", False)
+                        raise
+                except Exception:
+                    lease.close()
+                    raise
                 return jsonify(message="Evaluation started")
             return jsonify(message=mutate(g.db, d))
         except Exception:
@@ -643,9 +672,6 @@ def serve(demo=False, background=False):
         seed(path)
     app = make_app(path, token, demo)
     server = make_server("127.0.0.1", 8765, app, threaded=True)
-    db = Store(path)
-    db.set("evaluating", False)
-    db.conn.close()
     print(f"Open http://127.0.0.1:8765 • copy the key from {tokenfile}", flush=True)
     if background:
         threading.Thread(target=server.serve_forever, daemon=True).start()
