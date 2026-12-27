@@ -124,7 +124,9 @@ def pilot_source(card, group):
     """Resolve one parent post per feed card. Comment links supply only a parent ID."""
     links = card.locator('a[href*="/posts/"],a[href*="/permalink/"]')
     targets = {}
-    for link in links.all()[:10]:
+    if links.count() > 30:
+        raise Layout("too many links to verify parent")
+    for link in links.all():
         href = link.get_attribute("href", timeout=1200)
         if not href:
             continue
@@ -140,7 +142,8 @@ def pilot_source(card, group):
         raise Layout("multiple post links in one card")
     path = urlsplit(group).path
     stamp = card.locator(
-        f'a[href="{path}"],a[href="{path}/"],a[href="{group}"],a[href="{group}/"]'
+        ",".join(f'a[href{op}"{base}{suffix}"]' for base in (path, group)
+                 for op, suffix in (("=", ""), ("=", "/"), ("^=", "?"), ("^=", "/?")))
     ).first
     if not targets and stamp.count() and stamp.is_visible():
         stamp.hover(timeout=1500)
@@ -153,7 +156,8 @@ def pilot_source(card, group):
         raise Layout("no group post links")
     url, primary = next(iter(targets.items()))
     if primary is None and not stamp.count():
-        raise Layout("comment without post header")
+        # Only the ID is usable. extract() still requires independent parent fields.
+        return url, None
     return url, primary if primary is not None else stamp
 
 
@@ -163,7 +167,7 @@ def extract(a, allow_partial=False, source=None):
         url = canonical(link.get_attribute("href", timeout=1000), True)
     else:
         url, link = source
-    ts = post_time(link, time.time())
+    ts = post_time(link, time.time()) if link is not None else None
     if ts is None and not allow_partial:
         raise Layout("unsupported post time")
     author_link = a.locator(AUTHOR).first
@@ -173,6 +177,8 @@ def extract(a, allow_partial=False, source=None):
         outside_replies = a.locator(
             ':not([role="article"][aria-label^="Comment" i] *,'
             '[role="article"][aria-label^="Respuesta" i] *,'
+            '[role="article"][aria-label^="Comentario" i] *,'
+            '[role="article"] [role="article"] *,'
             '[role="article"][aria-label^="Reply" i] *,'
             '[role="article"]:not(:has(h2,h3,h4,[role="heading"])):has(a[href*="comment_id="]) *)'
         )
@@ -180,6 +186,19 @@ def extract(a, allow_partial=False, source=None):
             'h2 a,h3 a,h4 a,[role="heading"] a[href*="/user/"],[role="heading"] a[href*="profile.php"]'
         ).and_(outside_replies).first
         message = message.and_(outside_replies)
+        if link is None:
+            # A reply can have a heading too. Require a separate parent profile.
+            if not author_link.count() or not re.search(
+                r"/user/|/profile\.php", author_link.get_attribute("href") or ""
+            ):
+                raise Layout("unverified parent author")
+            if author_link.evaluate("""node => {
+                const article = node.closest('[role="article"]');
+                return !!article && (/^(comment|reply|respuesta)/i.test(article.ariaLabel || "")
+                    || !article.querySelector('[role="article"]') &&
+                       !!article.querySelector('a[href*="comment_id="]'));
+            }"""):
+                raise Layout("ambiguous parent header")
     if not author_link.count():
         raise Layout("missing author link")
     author = author_link.inner_text(timeout=1500).strip()

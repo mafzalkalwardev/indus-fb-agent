@@ -251,6 +251,16 @@ class DOM(unittest.TestCase):
         self.assertEqual(rows[0]["url"], self.g["url"] + "/posts/83")
         self.assertGreater(time.time() - rows[0]["posted_at"], 3 * 86400)
         self.assertEqual(rows[0]["comments"], 156)
+        html = html.replace('/groups/example" aria', '/groups/example/?ref=feed" aria')
+        self.assertIsNotNone(self.b.feed(self.g, diagnostic=True, pilot=True)[0]["posted_at"])
+        html = html.replace('<a href="/groups/example/?ref=feed" aria-label="4 days">4d</a>', '')
+        parent = self.b.feed(self.g, diagnostic=True, pilot=True)[0]
+        self.assertIsNone(parent["posted_at"])
+        self.assertEqual(parent["text"], "Seeking freight")
+        original = html
+        html = html.replace("2m</a>", '2m</a><a href="/groups/example/posts/84/">other</a>')
+        self.assertRaises(Layout, self.b.feed, self.g, diagnostic=True, pilot=True)
+        html = original
         html = html.replace('<div data-ad-preview="message">Seeking freight</div>', '')
         self.assertRaises(Layout, self.b.feed, self.g, diagnostic=True, pilot=True)
 
