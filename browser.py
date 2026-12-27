@@ -161,6 +161,39 @@ def pilot_source(card, group):
     return url, primary if primary is not None else stamp
 
 
+def comment_count(card):
+    # Never join a relative time such as "4m" to a Comment button.
+    text, replies = card.evaluate("""(root, message) => {
+        const copy = root.cloneNode(true);
+        const replies = !!copy.querySelector(
+            '[role=article],article,a[href*="comment_id="],[data-testid*=comment_body]');
+        copy.querySelectorAll(message + ',h2,h3,h4,[role=heading],time,[data-utime],' +
+            'a[href*="/posts/"],a[href*="/permalink/"],[role=article],article').forEach(n => n.remove());
+        copy.querySelectorAll('button,[role=button]').forEach(n => {
+            if (/^(comment|comentar)$/i.test(n.textContent.trim())) n.textContent = '';
+        });
+        const labels = Array.from(copy.querySelectorAll('[aria-label],[title]'),
+            n => [n.getAttribute('aria-label'), n.title].join(' '));
+        const walker = document.createTreeWalker(copy, NodeFilter.SHOW_TEXT);
+        const parts = [];
+        while (walker.nextNode()) parts.push(walker.currentNode.nodeValue);
+        return [[parts.join(' '), ...labels].join(' | '), replies];
+    }""", TEXT)
+    unit = r"comments?|comentarios?"
+    counts = re.findall(r"(?<![\w.,])\d+(?:[.,]\d+)?\s*[km]?\s*(?:comments?|comentarios?)\b", text, re.I)
+    if counts:
+        values = {number(value, unit) for value in counts}
+        if len(values) == 1 and (not replies or 0 not in values):
+            return values.pop()
+        return None
+    if replies or re.search(r"\d|\b(?:comments|comentarios|replies|reply|respuestas?|responder)\b", text, re.I):
+        return None
+    controls = button(card, r"^(Comment|Comentar)$")
+    if controls.count() == 1 and controls.is_visible():
+        return 0
+    return None
+
+
 def extract(a, allow_partial=False, source=None):
     if source is None:
         link = a.locator('a[href*="/posts/"],a[href*="/permalink/"]').first
@@ -209,10 +242,7 @@ def extract(a, allow_partial=False, source=None):
         raise Layout("missing author or post text")
     if button(message if allow_partial else a, "^(See more|Ver más)$").count():
         raise Layout("truncated post")
-    body = a.inner_text().replace(text, "")
-    comments = None
-    if re.search(r"\b\d+[.,]?\d*\s*[km]?\s+(?:comments?|comentarios?)\b", body, re.I):
-        comments = number(body, "comments?|comentarios?")
+    comments = comment_count(a)
     if comments is None and not allow_partial:
         raise Layout("missing comment count")
     return dict(

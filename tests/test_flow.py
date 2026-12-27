@@ -191,6 +191,29 @@ class DOM(unittest.TestCase):
         self.fixture("about")
         self.assertEqual(self.b.about(self.g["url"])["members"], 8200)
 
+    def test_comment_evidence(self):
+        from browser import extract
+
+        for lang, unit, action in [("en", "comments", "Comment"), ("es", "comentarios", "Comentar")]:
+            template = Path("tests/fixtures/feed" + ("-es" if lang == "es" else "") + ".html").read_text("utf8")
+            for evidence, expected in [("", 0), ("5 " + unit, 5), ("<i></i> 7", None),
+                                       ('<div role="article">Reply</div>', None),
+                                       ('<span aria-label="7"><svg></svg></span>', None),
+                                       ("? " + unit, None)]:
+                with self.subTest(lang=lang, evidence=evidence):
+                    self.page.set_content(template.replace("2 " + unit, evidence + f"<button>{action}</button>"))
+                    card = self.page.locator('[role=feed] > div')
+                    self.assertEqual(extract(card, True)["comments"], expected)
+                    if expected is None:
+                        self.assertRaises(Layout, extract, card)
+                    else:
+                        post = extract(card)
+                        self.assertEqual(post["comments"], expected)
+                        if expected == 0:
+                            post["posted_at"] = self.b.db.now() - 30
+                            self.assertEqual(eligible(self.b.db, post, dict(category="driver_needs_load",
+                                language=lang, confidence=1, already_has_dispatcher_signals=False)), "qualified")
+
     def test_feed(self):
         self.fixture("feed")
         p = self.b.feed(self.g)[0]
