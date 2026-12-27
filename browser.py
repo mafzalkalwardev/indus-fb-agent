@@ -323,79 +323,62 @@ class Browser:
 
     def feed(self, g, diagnostic=False, *, pilot=False):
         self.go(canonical(g["url"]))
-        articles = self.p.locator(ARTICLE).all()
-        if pilot and diagnostic:
-            cards = self.p.locator('[role="feed"] > div, [role="feed"] > article').filter(
-                has=self.p.locator('h2 a, h3 a, h4 a, [role="heading"] a, [data-ad-preview="message"], [data-ad-comet-preview="message"], [data-testid="post_message"]')
-            ).all()
-            if cards:
-                articles = cards
-        if not articles:
-            raise Layout("no articles")
-        result = []
-        self.skipped = 0
         from playwright.sync_api import TimeoutError as FieldTimeout
+
+        partial = pilot or not diagnostic
+        limit = self.db.l["max_posts_per_visit"]
+        result = {}
+        self.skipped = 0
+        parsed = set()
         issues = []
-        for a in articles:
-            if diagnostic and len(result) + self.skipped >= min(5, self.db.l["max_posts_per_visit"]):
-                break
-            if self.db.get("stop") or self.db.now() < self.db.get("pause", 0):
-                raise Danger("interrupted during feed read")
-            try:
-                source = None
-                if pilot and diagnostic:
-                    source = pilot_source(a, g["url"])
-                    url = source[0]
-                else:
-                    link = a.locator('a[href*="/posts/"],a[href*="/permalink/"]').first
-                    if not link.count():
+        for viewport in range(2):
+            if viewport:
+                # Only scroll a fully seen screen, never an unreadable one.
+                if diagnostic or result or not parsed:
+                    break
+                if self.db.get("stop") or self.db.now() < self.db.get("pause", 0):
+                    raise Danger("interrupted before scroll")
+                self.p.mouse.wheel(0, 650)
+                self.p.wait_for_timeout(1300)
+                check(self.p)
+            articles = []
+            if partial:
+                articles = self.p.locator('[role="feed"] > div, [role="feed"] > article').filter(
+                    has=self.p.locator('h2 a,h3 a,h4 a,[role="heading"] a,' + TEXT)
+                ).all()
+            if not articles:
+                articles = self.p.locator(ARTICLE).all()
+            if not articles:
+                raise Layout("no articles")
+            for index, card in enumerate(articles):
+                if len(result) >= limit or (diagnostic and index >= min(5, limit)):
+                    break
+                if self.db.get("stop") or self.db.now() < self.db.get("pause", 0):
+                    raise Danger("interrupted during feed read")
+                try:
+                    source = pilot_source(card, g["url"]) if partial else None
+                    if source and source[0] in parsed:
                         continue
-                    url = canonical(link.get_attribute("href", timeout=1500), True)
-                if not url.startswith(g["url"] + "/posts/"):
-                    continue
-                if not diagnostic and self.db.count("posts", "url=?", url):
-                    continue
-                post = extract(a, allow_partial=pilot and diagnostic, source=source)
-                if post["url"] != url or (source and pilot_source(a, g["url"])[0] != url):
-                    raise Layout("post changed during read")
-                result.append(post)
-            except (Layout, FieldTimeout) as exc:
-                if not diagnostic or (isinstance(exc, FieldTimeout) and not pilot):
-                    raise
-                self.skipped += 1
-                issues.append("post field timed out" if isinstance(exc, FieldTimeout) else str(exc))
-                continue
-            if len(result) >= (5 if diagnostic else self.db.l["max_posts_per_visit"]):
-                break
-        if diagnostic and not result:
-            raise Layout(", ".join(dict.fromkeys(issues)) or "no group post links")
-        if not result and not any(
-            a.locator('a[href*="/posts/"],a[href*="/permalink/"]').count()
-            for a in articles
-        ):
-            raise Layout("feed links")
-        if (
-            not result
-            and not diagnostic
-            and not self.db.get("stop")
-            and self.db.now() >= self.db.get("pause", 0)
-        ):
-            # One bounded viewport scroll for a fully seen first screen.
-            self.p.mouse.wheel(0, 650)
-            self.p.wait_for_timeout(1300)
+                    post = extract(card, allow_partial=partial, source=source)
+                    url = post["url"]
+                    if not url.startswith(g["url"] + "/posts/"):
+                        raise Layout("different group")
+                    if source and (source[0] != url or pilot_source(card, g["url"])[0] != url):
+                        raise Layout("post changed during read")
+                    parsed.add(url)
+                    if diagnostic or not self.db.count("posts", "url=?", url):
+                        result[url] = post
+                except (Layout, FieldTimeout) as exc:
+                    if isinstance(exc, FieldTimeout) and not partial:
+                        raise
+                    reason = "post field timed out" if isinstance(exc, FieldTimeout) else str(exc)
+                    self.skipped += 1
+                    issues.append(reason)
+                    self.db.log(reason, g.get("id"), "feed_card", "skipped", "warning")
             check(self.p)
-            for a in self.p.locator(ARTICLE).all():
-                link = a.locator('a[href*="/posts/"],a[href*="/permalink/"]').first
-                if not link.count():
-                    continue
-                url = canonical(link.get_attribute("href"), True)
-                if url.startswith(g["url"] + "/posts/") and not self.db.count(
-                    "posts", "url=?", url
-                ):
-                    result.append(extract(a))
-                    if len(result) >= self.db.l["max_posts_per_visit"]:
-                        break
-        return result
+        if not parsed:
+            raise Layout(", ".join(dict.fromkeys(issues)) or "no group post links")
+        return list(result.values())
 
     def prepare(self, a, g, p):
         kind = a["type"]

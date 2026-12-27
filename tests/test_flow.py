@@ -223,6 +223,42 @@ class DOM(unittest.TestCase):
             self.b.submit(a, self.g, self.b.prepare(a, self.g, p)), "fixture"
         )
 
+    def test_mixed_worker_feed(self):
+        from playwright.sync_api import TimeoutError as FieldTimeout
+        from browser import extract
+
+        def card(i, author="Ana", body="Freight", when="4m"):
+            return (f'<div role="article"><h3><a>{author}</a></h3>'
+                    f'<a href="/groups/example/posts/{i}">{when}</a>'
+                    f'<p data-ad-preview="message">{body}</p>2 comments</div>')
+
+        def feed(cards):
+            return '<div role="feed">' + cards + '</div>'
+
+        bad = card(1, "Anonymous") + card(2, body="") + card(3, body="Text<button>See more</button>")
+        self.b.go = lambda url: self.page.set_content(feed(bad + card(4, when="unknown") + card(5)))
+        rows = self.b.feed(self.g)
+        self.assertEqual([p["url"].split("/")[-1] for p in rows], ["4", "5"])
+        self.assertIsNone(rows[0]["posted_at"])
+        self.assertEqual(self.b.db.count("events", "action='feed_card' and outcome='skipped'"), 3)
+        self.b.go = lambda url: self.page.set_content(feed(bad))
+        self.assertRaises(Layout, self.b.feed, self.g)
+        self.b.go = lambda url: self.page.set_content(feed(card(5)))
+        self.b.db.run("insert into posts(url) values(?)", rows[1]["url"])
+        with patch.object(self.page.mouse, "wheel", side_effect=lambda *a:
+                          self.page.set_content(feed(card(6) + card(7) + card(7)))):
+            def sometimes_timeout(card, **kwargs):
+                if card.locator('a[href$="/6"]').count():
+                    raise FieldTimeout("sensitive")
+                return extract(card, **kwargs)
+
+            with patch("browser.extract", side_effect=sometimes_timeout):
+                posts = self.b.feed(self.g)
+                self.assertEqual([p["url"] for p in posts], [self.g["url"] + "/posts/7"])
+                self.assertEqual(self.b.skipped, 1)
+        with patch("browser.extract", side_effect=Danger("warning")):
+            self.assertRaises(Danger, self.b.feed, self.g)
+
     def test_pilot_missing_metadata(self):
         template = Path("tests/fixtures/feed.html").read_text(encoding="utf8")
         html = template.replace('<time datetime="2026-12-15T15:56:00Z">4m</time>', 'unknown').replace("2 comments", "")
@@ -230,7 +266,8 @@ class DOM(unittest.TestCase):
         row = self.b.feed(self.g, diagnostic=True, pilot=True)[0]
         self.assertIsNone(row["posted_at"])
         self.assertIsNone(row["comments"])
-        self.assertRaises(Layout, self.b.feed, self.g)
+        self.assertEqual(self.b.feed(self.g), [row])
+        self.assertRaises(Layout, self.b.prepare, dict(type="comment"), self.g, row)
         self.assertRaises(Layout, self.b.feed, self.g, diagnostic=True)
         classification = dict(category="driver_needs_load", language="en",
                               confidence=1, already_has_dispatcher_signals=False)
