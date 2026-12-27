@@ -126,8 +126,16 @@ def extract(a, allow_partial=False):
     ts = post_time(link, time.time())
     if ts is None and not allow_partial:
         raise Layout("unsupported post time")
-    author = a.locator(AUTHOR).first.inner_text(timeout=1000).strip()
-    text = unique(a.locator(TEXT)).inner_text().strip()
+    author_link = a.locator(AUTHOR).first
+    if allow_partial and not author_link.count():
+        author_link = a.locator('h4 a, [role="heading"] a[href*="/user/"], [role="heading"] a[href*="profile.php"]').first
+    if not author_link.count():
+        raise Layout("missing author link")
+    author = author_link.inner_text(timeout=1500).strip()
+    message = a.locator(TEXT)
+    if message.count() != 1 or not message.is_visible():
+        raise Layout("missing or ambiguous post text")
+    text = message.inner_text(timeout=1500).strip()
     if not author or not text or re.search("anonymous|anónimo", author, re.I):
         raise Layout("missing author or post text")
     if button(a, "^(See more|Ver más)$").count():
@@ -221,30 +229,36 @@ class Browser:
             raise Layout("no articles")
         result = []
         self.skipped = 0
-        last_error = None
+        from playwright.sync_api import TimeoutError as FieldTimeout
+        issues = []
         for a in articles:
             if diagnostic and len(result) + self.skipped >= min(5, self.db.l["max_posts_per_visit"]):
                 break
-            link = a.locator('a[href*="/posts/"],a[href*="/permalink/"]').first
-            if not link.count():
-                continue
-            url = canonical(link.get_attribute("href"), True)
-            if not url.startswith(g["url"] + "/posts/"):
-                continue
-            if not diagnostic and self.db.count("posts", "url=?", url):
-                continue
+            if self.db.get("stop") or self.db.now() < self.db.get("pause", 0):
+                raise Danger("interrupted during feed read")
             try:
-                result.append(extract(a, allow_partial=pilot and diagnostic))
-            except Layout as exc:
-                if not diagnostic:
+                link = a.locator('a[href*="/posts/"],a[href*="/permalink/"]').first
+                if not link.count():
+                    continue
+                url = canonical(link.get_attribute("href", timeout=1500), True)
+                if not url.startswith(g["url"] + "/posts/"):
+                    continue
+                if not diagnostic and self.db.count("posts", "url=?", url):
+                    continue
+                post = extract(a, allow_partial=pilot and diagnostic)
+                if post["url"] != url:
+                    raise Layout("post changed during read")
+                result.append(post)
+            except (Layout, FieldTimeout) as exc:
+                if not diagnostic or (isinstance(exc, FieldTimeout) and not pilot):
                     raise
                 self.skipped += 1
-                last_error = exc
+                issues.append("post field timed out" if isinstance(exc, FieldTimeout) else str(exc))
                 continue
             if len(result) >= (5 if diagnostic else self.db.l["max_posts_per_visit"]):
                 break
         if diagnostic and not result:
-            raise last_error or Layout("no group post links")
+            raise Layout(", ".join(dict.fromkeys(issues)) or "no group post links")
         if not result and not any(
             a.locator('a[href*="/posts/"],a[href*="/permalink/"]').count()
             for a in articles

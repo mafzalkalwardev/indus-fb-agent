@@ -212,6 +212,29 @@ class DOM(unittest.TestCase):
                               confidence=1, already_has_dispatcher_signals=False)
         self.assertEqual(eligible(self.b.db, row, classification), "review")
 
+    def test_incomplete_article_does_not_hide_next_post(self):
+        html = Path("tests/fixtures/feed.html").read_text(encoding="utf8")
+        first = html.replace("<h3><a>Ana</a></h3>", "")
+        second = html.replace("/posts/1", "/posts/2").replace("h3", "h4")
+        self.b.go = lambda url: self.page.set_content(first + second)
+        posts = self.b.feed(self.g, diagnostic=True, pilot=True)
+        self.assertEqual(len(posts), 1)
+        self.assertTrue(posts[0]["url"].endswith("/posts/2"))
+        self.assertEqual(self.b.skipped, 1)
+        self.b.go = lambda url: self.page.set_content(first)
+        with self.assertRaisesRegex(Layout, "missing author link"):
+            self.b.feed(self.g, diagnostic=True, pilot=True)
+
+    def test_pilot_skips_field_timeout_but_never_account_warning(self):
+        from playwright.sync_api import TimeoutError as FieldTimeout
+        html = Path("tests/fixtures/feed.html").read_text(encoding="utf8")
+        self.b.go = lambda url: self.page.set_content(html + html.replace("/posts/1", "/posts/2"))
+        row = dict(url=self.g["url"] + "/posts/2")
+        with patch("browser.extract", side_effect=[FieldTimeout("private"), row]):
+            self.assertEqual(self.b.feed(self.g, diagnostic=True, pilot=True), [row])
+        with patch("browser.extract", side_effect=Danger("account warning")):
+            self.assertRaises(Danger, self.b.feed, self.g, diagnostic=True, pilot=True)
+
     def test_relative_post_times(self):
         from browser import post_time
         for label, age in [("2 hrs ago", 10800), ("hace 3 minutos", 240),
