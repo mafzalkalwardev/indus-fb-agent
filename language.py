@@ -12,7 +12,7 @@ CATEGORIES = "driver_needs_load truck_available broker_posting_load dispatcher_p
 CLASSIFY = (
     """Classify a trucking group post. Return JSON with language (dominant en/es/other), category (one of """
     + " ".join(CATEGORIES)
-    + """), confidence (number 0-1), equipment, origin, destination, available_date (ISO date) each exact text or null, urgency (now/today/this_week/unspecified), already_has_dispatcher_signals (boolean), reason (short sentence). driver_needs_load requires explicit driver intent to find freight or a dispatcher, including truck open seeking work. Exclude loads offered by brokers, service ads and mere availability."""
+    + """), confidence (number 0-1), equipment, origin and destination (each exact text or null), available_date (ISO date YYYY-MM-DD or null, never guess relative dates), urgency (now/today/this_week/unspecified), already_has_dispatcher_signals (boolean), reason (short sentence). driver_needs_load requires explicit driver intent to find freight or a dispatcher, including truck open seeking work. Exclude loads offered by brokers, service ads and mere availability."""
 )
 RULES = """Read group rules and About. Return JSON policy (allowed, restricted for specific days/threads, forbidden, unclear), comments (boolean true only when dispatcher solicitation in comments is permitted), driver_audience (boolean, false for broker-only), moderated (boolean only if evidenced), language (en, es, other). Missing evidence means unclear and false."""
 DRAFT = """Select the most natural language-matched reply from the approved options. Prefer the most specific wording. Return JSON with integer index starting at zero."""
@@ -106,10 +106,14 @@ class Model:
                 or (k != "available_date" and c[k].casefold() not in text.casefold())
             ):
                 c[k] = None
-        if c["available_date"]:
+        if c["available_date"] is not None:
             from datetime import date
 
-            date.fromisoformat(c["available_date"])
+            try:
+                if date.fromisoformat(c["available_date"]).isoformat() != c["available_date"]:
+                    c["available_date"] = None
+            except ValueError:
+                c["available_date"] = None
         return c
 
     def rules(self, text):

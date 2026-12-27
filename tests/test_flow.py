@@ -14,6 +14,24 @@ from worker import Worker, gate, recover
 
 
 class Flow(unittest.TestCase):
+    def test_available_date(self):
+        from language import CLASSIFY, version
+
+        model = Model(self.a.db)
+        for raw, expected in [("2026-12-27", "2026-12-27"), ("today", None), ("", None),
+                              (None, None), ("2026-02-30", None), ("20261227", None)]:
+            with self.subTest(raw=raw):
+                model.ask = Mock(return_value=dict(category="driver_needs_load", language="en",
+                    confidence=1, already_has_dispatcher_signals=False, urgency="today",
+                    equipment=None, origin="Dallas", destination=None, reason="sample", available_date=raw))
+                result = model.classify("Need a load from Dallas today")
+                self.assertEqual(result["available_date"], expected)
+                self.assertEqual(result["origin"], "Dallas")
+                model.ask.assert_called_once_with(CLASSIFY, "Need a load from Dallas today")
+        current = version()
+        with patch("language.CLASSIFY", CLASSIFY + " changed"):
+            self.assertNotEqual(current, version())
+
     def setUp(self):
         self.a, self.g = setup()
         self.db = self.a.db
