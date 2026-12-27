@@ -368,6 +368,24 @@ class DOM(unittest.TestCase):
         self.b.db.run("insert into posts(url) values(?)", row["url"])
         self.assertEqual(self.b.feed(self.g), [])
 
+    def test_warning_context(self):
+        for content in [
+            '<div data-ad-preview="message">try again later</div>',
+            '<div role="article" aria-label="Comment by Ana">captcha</div>',
+            '<div data-testid="comment_body">try again later</div>',
+            '<section aria-label="Group rules">Do not post captcha links</section>',
+        ]:
+            self.page.set_content(content)
+            check(self.page)
+        for role in ("dialog", "alert", "banner", "alertdialog", "status"):
+            self.page.set_content(f'<div data-ad-preview="message"><div role="{role}">Action blocked</div></div>')
+            self.assertRaises(Danger, check, self.page)
+        for html in ['<div role="article">try again later</div>', '<main>CAPTCHA</main>',
+                     '<div data-ad-preview="message">OK</div><section>Action blocked</section>',
+                     '<div role="alert" aria-label="Temporarily blocked"></div>']:
+            self.page.set_content(html)
+            self.assertRaises(Danger, check, self.page)
+
     def test_session_fixtures(self):
         for name in ("login", "checkpoint", "captcha", "blocked"):
             self.fixture(name)

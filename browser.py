@@ -63,14 +63,34 @@ def button(root, label):
     return root.get_by_role("button", name=re.compile(label, re.I))
 
 
+def warning_text(page):
+    # Only explicitly marked user text is exempt. System notices take precedence.
+    authored = (TEXT + ',[data-testid="comment_body"],[data-testid="group_rules"],'
+                '[role="article"][aria-label^="Comment by " i],'
+                '[role="article"][aria-label^="Comentario de " i],'
+                '[aria-label="Group rules" i],[aria-label="Reglas del grupo" i]')
+    notices = ('dialog,header,[role="alert"],[role="alertdialog"],[role="dialog"],'
+               '[role="banner"],[role="status"],[aria-live="assertive"]')
+    return page.locator("body").evaluate(r"""(body, [authored, notices]) => {
+        const copy = body.cloneNode(true);
+        const warnings = Array.from(copy.querySelectorAll(notices),
+            el => [el.textContent, el.getAttribute('aria-label')].join(' '));
+        copy.querySelectorAll(authored + ',script,style,noscript').forEach(n => n.remove());
+        const walker = document.createTreeWalker(copy, NodeFilter.SHOW_TEXT);
+        const parts = [];
+        while (walker.nextNode()) parts.push(walker.currentNode.nodeValue);
+        return [copy.textContent, parts.join(' '), ...warnings].join(' ').replace(/\s+/g, ' ');
+    }""", [authored, notices], timeout=4000)
+
+
 def check(page):
     if (
         re.search(
             r"/(login|checkpoint|captcha|recover|challenge|two_step_verification)",
             page.url,
         )
-        or page.locator('input[type=password],iframe[src*="captcha"]').count()
-        or ALARM.search(page.locator("body").inner_text(timeout=4000))
+        or page.locator('input[type=password],iframe[src*="captcha" i],iframe[title*="captcha" i]').count()
+        or ALARM.search(warning_text(page))
         or button(page, "^(Log in|Iniciar sesión)$").count()
     ):
         raise Danger("account check or rejection")
