@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Allow one extra viewport for short pilot samples while keeping the five-post cap.
+
 - Read additional parent header time formats and report missing dates separately from comment counts.
 
 - Recognize zero comments with clear English or Spanish controls. Treat uncertain counts as unknown.

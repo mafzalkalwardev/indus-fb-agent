@@ -392,17 +392,26 @@ class Browser:
 
         partial = pilot or not diagnostic
         limit = self.db.l["max_posts_per_visit"]
+        if diagnostic:
+            limit = min(5, limit)
         result = {}
         self.skipped = 0
         parsed = set()
         issues = []
         for viewport in range(2):
             if viewport:
-                # Only scroll a fully seen screen, never an unreadable one.
-                if diagnostic or result or not parsed:
+                # One extra viewport for a short, readable pilot sample, or a
+                # worker screen containing only known posts. Doctor stays strict.
+                if not parsed or self.skipped:
+                    break
+                if diagnostic:
+                    if not pilot or len(result) >= limit:
+                        break
+                elif result:
                     break
                 if self.db.get("stop") or self.db.now() < self.db.get("pause", 0):
                     raise Danger("interrupted before scroll")
+                check(self.p)
                 self.p.mouse.wheel(0, 650)
                 self.p.wait_for_timeout(1300)
                 check(self.p)
@@ -416,7 +425,9 @@ class Browser:
             if not articles:
                 raise Layout("no articles")
             for index, card in enumerate(articles):
-                if len(result) >= limit or (diagnostic and index >= min(5, limit)):
+                if len(result) >= limit or (diagnostic and (
+                    len(result) + self.skipped >= limit or index >= limit
+                )):
                     break
                 if self.db.get("stop") or self.db.now() < self.db.get("pause", 0):
                     raise Danger("interrupted during feed read")

@@ -368,6 +368,29 @@ class DOM(unittest.TestCase):
                 row = extract(card, True, pilot_source(card, self.g["url"]))
                 self.assertEqual(row["posted_at"], expected)
 
+    def test_pilot_one_bounded_scroll(self):
+        template = Path("tests/fixtures/feed.html").read_text("utf8")
+        def cards(ids):
+            return "".join(template.replace("/posts/1", f"/posts/{i}") for i in ids)
+        self.b.go = Mock(side_effect=lambda url: self.page.set_content(cards([1, 2])))
+        with patch.object(self.page.mouse, "wheel", side_effect=lambda *a:
+                          self.page.set_content(cards([2, 3, 4, 5, 6, 7]))) as wheel:
+            rows = self.b.feed(self.g, diagnostic=True, pilot=True)
+            self.assertEqual([r["url"].split("/")[-1] for r in rows], list("12345"))
+            wheel.assert_called_once()
+            self.b.go.assert_called_once()
+        with patch.object(self.page.mouse, "wheel", side_effect=lambda *a:
+                          self.page.set_content('<div role="alert">Action blocked</div>')):
+            self.assertRaises(Danger, self.b.feed, self.g, diagnostic=True, pilot=True)
+
+    def test_pilot_does_not_scroll_at_limit(self):
+        html = Path("tests/fixtures/feed.html").read_text("utf8")
+        self.b.db.l["max_posts_per_visit"] = 1
+        self.b.go = lambda url: self.page.set_content(html)
+        with patch.object(self.page.mouse, "wheel") as wheel:
+            self.assertEqual(len(self.b.feed(self.g, diagnostic=True, pilot=True)), 1)
+            wheel.assert_not_called()
+
     def test_relative_post_times(self):
         from browser import post_time
         for label, age in [("2 hrs ago", 10800), ("hace 3 minutos", 240),
