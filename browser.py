@@ -10,6 +10,7 @@ from store import config
 BASE = "https://www.facebook.com"
 ARTICLE = "[role=feed] > [role=article], [role=feed] > div [role=article]:not([role=article] [role=article]), main article"
 TEXT = "[data-ad-preview=message], [data-ad-comet-preview=message], [data-testid=post_message]"
+READ_TEXT = TEXT + ',[data-ad-rendering-role="story_message"]'
 AUTHOR = "h2 a, h3 a, strong a"
 BOX = "[contenteditable=true][role=textbox], textarea"
 ALARM = re.compile(
@@ -24,6 +25,12 @@ class Danger(Exception):
 
 class Layout(Exception):
     pass
+
+
+class MissingBody(Layout):
+    def __init__(self, author):
+        super().__init__("no parent message element")
+        self.author = author
 
 
 class Questions(Exception):
@@ -241,7 +248,7 @@ def comment_count(card):
         const parts = [];
         while (walker.nextNode()) parts.push(walker.currentNode.nodeValue);
         return [[parts.join(' '), ...labels].join(' | '), replies];
-    }""", TEXT)
+    }""", READ_TEXT)
     unit = r"comments?|comentarios?"
     counts = re.findall(r"(?<![\w.,])\d+(?:[.,]\d+)?\s*[km]?\s*(?:comments?|comentarios?)\b", text, re.I)
     if counts:
@@ -255,6 +262,23 @@ def comment_count(card):
     if controls.count() == 1 and controls.is_visible():
         return 0
     return None
+
+
+def parent_message(card):
+    # Nested wrappers describe one body. Independent bodies remain ambiguous.
+    excluded = (
+        '[data-testid="comment_body"],[data-ad-rendering-role="shared_story"],'
+        '[data-ad-rendering-role="comment"],[role="textbox"],[contenteditable=true],'
+        '[role="article"][aria-label^="Comment" i],[role="article"][aria-label^="Reply" i],'
+        '[role="article"][aria-label^="Comentario" i],[role="article"][aria-label^="Respuesta" i],'
+        '[role="article"] [role="article"],article article,'
+        '[role="article"]:not(:has(h2,h3,h4,[role="heading"])):has(a[href*="comment_id="])'
+    )
+    return card.locator(
+        f':is({READ_TEXT}):not(:is({excluded})):not(:is({excluded}) *)'
+        f':not(:has(:is({READ_TEXT}))):not(:has([role=article],article,[data-testid=comment_body],'
+        '[data-ad-rendering-role="shared_story"],[role=textbox],[contenteditable=true]))'
+    )
 
 
 def extract(a, allow_partial=False, source=None):
@@ -281,7 +305,7 @@ def extract(a, allow_partial=False, source=None):
         author_link = a.locator(
             'h2 a,h3 a,h4 a,[role="heading"] a[href*="/user/"],[role="heading"] a[href*="profile.php"]'
         ).and_(outside_replies).first
-        message = message.and_(outside_replies)
+        message = parent_message(a)
         if link is None:
             # A reply can have a heading too. Require a separate parent profile.
             if not author_link.count() or not re.search(
@@ -298,9 +322,23 @@ def extract(a, allow_partial=False, source=None):
     if not author_link.count():
         raise Layout("missing author link")
     author = author_link.inner_text(timeout=1500).strip()
+    if allow_partial and not message.count():
+        raise MissingBody(author)
     if message.count() != 1 or not message.is_visible():
         raise Layout("missing or ambiguous post text")
     if allow_partial:
+        author_node = author_link.element_handle(timeout=1200)
+        try:
+            # A reply can be an unlabeled article. Match the author's own article,
+            # even when the feed card itself is the enclosing article.
+            if not message.evaluate("""(body, author) => {
+                const scope = '[role=article],article';
+                return body.closest(scope) === author.closest(scope) &&
+                    !body.closest('[data-testid=comment_body],[data-ad-rendering-role=shared_story]');
+            }""", author_node):
+                raise Layout("unverified parent message scope")
+        finally:
+            author_node.dispose()
         ts = parent_time(message, url, time.time())
     text = message.inner_text(timeout=1500).strip()
     if not author or not text or re.search("anonymous|anónimo", author, re.I):
@@ -397,12 +435,21 @@ class Browser:
         result = {}
         self.skipped = 0
         parsed = set()
+        pending = {}
         issues = []
         for viewport in range(2):
             if viewport:
                 # One extra viewport for a short, readable pilot sample, or a
                 # worker screen containing only known posts. Doctor stays strict.
-                if not parsed or self.skipped:
+                if self.skipped:
+                    if not (pilot and diagnostic and len(pending) == self.skipped < limit
+                            and not result and not self.db.get("phase", 0)):
+                        break
+                    if (self.p.url.rstrip("/") != g["url"].rstrip("/") or not self.p.locator(
+                        '[role=navigation],[aria-label="Account"],[aria-label="Cuenta"]'
+                    ).count()):
+                        raise Danger("Unverified session on unreadable feed")
+                elif not parsed:
                     break
                 if diagnostic:
                     if not pilot or len(result) >= limit:
@@ -431,16 +478,26 @@ class Browser:
                     break
                 if self.db.get("stop") or self.db.now() < self.db.get("pause", 0):
                     raise Danger("interrupted during feed read")
+                source = None
                 try:
                     source = pilot_source(card, g["url"]) if partial else None
                     if source and source[0] in parsed:
                         continue
+                    if source and source[0] in pending:
+                        if not viewport or not parent_message(card).count():
+                            continue
+                        self.skipped -= 1
+                        issues.remove("no parent message element")
                     post = extract(card, allow_partial=partial, source=source)
                     url = post["url"]
                     if not url.startswith(g["url"] + "/posts/"):
                         raise Layout("different group")
                     if source and (source[0] != url or pilot_source(card, g["url"])[0] != url):
                         raise Layout("post changed during read")
+                    if url in pending:
+                        if pending.pop(url) != post["author_name"]:
+                            raise Danger("parent author changed during delayed read")
+                        self.db.log("Delayed parent text loaded", g.get("id"), "feed_card", "recovered")
                     parsed.add(url)
                     if diagnostic or not self.db.count("posts", "url=?", url):
                         result[url] = post
@@ -448,6 +505,9 @@ class Browser:
                     if isinstance(exc, FieldTimeout) and not partial:
                         raise
                     reason = "post field timed out" if isinstance(exc, FieldTimeout) else str(exc)
+                    if (isinstance(exc, MissingBody) and source and exc.author and not viewport
+                            and pilot and diagnostic and not self.db.get("phase", 0)):
+                        pending[source[0]] = exc.author
                     self.skipped += 1
                     issues.append(reason)
                     self.db.log(reason, g.get("id"), "feed_card", "skipped", "warning")

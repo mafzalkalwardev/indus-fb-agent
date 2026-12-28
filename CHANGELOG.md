@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Recognize explicit story messages and recheck delayed post bodies within the same pilot visit. Reject replies and conflicting bodies.
+
 - Allow one extra viewport for short pilot samples while keeping the five-post cap.
 
 - Read additional parent header time formats and report missing dates separately from comment counts.
